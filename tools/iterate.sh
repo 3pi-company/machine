@@ -37,6 +37,7 @@ c0002() {
   git clone -q --depth 1 --branch data "$R2" "$ROOT/db2" >>"$LOG" 2>&1 || { echo "c0002: clone-fail"; return 1; }
   cp_if db2/data/rest_store/pos_store.json w2/data/rest_store/; cp_if db2/data/master/master_c0002.json w2/data/master/
   cp_if db2/data/health/sync.json w2/prev_health.json
+  cp_if db2/data/health/stock.json w2/prev_stock_health.json   # الرصيد مرة في الساعة بس (2026-11-26)
   ( cd w2 && timeout 120 python ../code/c0002/sync.py ) >>"$LOG" 2>&1 || true
   ( cd w2 && timeout 120 python ../code/c0002/stock_pull.py ) >>"$LOG" 2>&1 || true
   mkdir -p db2/data/health db2/data/rest_store db2/data/store
@@ -52,7 +53,11 @@ c0001() {
   rm -rf "$ROOT/db1" "$CODE/c0001/out"; mkdir -p "$CODE/c0001/data/master"
   git clone -q --depth 1 --branch data "$R1" "$ROOT/db1" >>"$LOG" 2>&1 || { echo "c0001: clone-fail"; return 1; }
   cp_if db1/data/master/master_c0001.json "$CODE/c0001/data/master/"
-  mkdir -p "$CODE/c0001/data/store"; cp_if db1/data/store/stock.json "$CODE/c0001/data/store/"   # عشان تنبيه الهامش يتقصر على الأصناف المباعة أو اللي في رصيد الفرع (relevant_pids)
+  mkdir -p "$CODE/c0001/data/store"; cp_if db1/data/store/stock.json "$CODE/c0001/data/store/"
+  # سحب تراكمي (2026-11-26): المخزن السابق للمبيعات + صحة الرصيد السابقة (عشان الرصيد يتسحب مرة في الساعة بس، مش كل دورة)
+  mkdir -p "$CODE/c0001/data/rest_store"; cp_if db1/data/rest_store/pos_store.json "$CODE/c0001/data/rest_store/"
+  [ -f "$ROOT/db1/data/health/stock.json" ] && cp "$ROOT/db1/data/health/stock.json" "$CODE/c0001/prev_stock_health.json"
+  [ -f "$ROOT/db1/data/health/sync.json" ] && cp "$ROOT/db1/data/health/sync.json" "$CODE/c0001/prev_health.json"   # عشان تنبيه الهامش يتقصر على الأصناف المباعة أو اللي في رصيد الفرع (relevant_pids)
   ( cd "$CODE/c0001" && BACKFILL_DAYS=60 timeout 120 python pull_sales.py ) >>"$LOG" 2>&1 || true
   ( cd "$CODE/c0001" && timeout 120 python stock_pull.py ) >>"$LOG" 2>&1 || true
   O="$CODE/c0001/out/data"; mkdir -p db1/data/health db1/data/rest_store db1/data/store

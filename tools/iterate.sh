@@ -106,6 +106,13 @@ c0001() {
   [ -d "$O/store" ] && cp -r "$O/store/." db1/data/store/
   hist "$ROOT/db1"
   local jz; jz=$(jahez1 2>>"$LOG" || true)
+  # نصوص تيليجرام لعلي (2026-11-27): التقرير الدوري كل دورة، وتقرير نهاية اليوم بعد نص الليل لحد الضهر. الـWorker هو اللي بيبعت
+  if [ -f "$ROOT/c1code/telegram_notify.py" ]; then
+    ( cd "$ROOT/c1code" && timeout 60 python telegram_notify.py live "$ROOT/db1/data" "$ROOT/db1/data/jahez" ) >>"$LOG" 2>&1 || true
+    if [ "$(TZ=Asia/Riyadh date +%-H)" -lt 12 ]; then
+      ( cd "$ROOT/c1code" && timeout 60 python telegram_notify.py build "$ROOT/db1/data" "$ROOT/db1/data/jahez" ) >>"$LOG" 2>&1 || true
+    fi
+  fi
   push_data "$ROOT/db1" "$R1"
   echo "c0001: $(verdict "$O/health/sync.json") jz:${jz:-?}"
 }

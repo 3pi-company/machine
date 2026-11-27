@@ -113,6 +113,14 @@ c0001() {
 jahez1() {  # جاهز لـC-0001 (قرار المسؤول 2026-11-27 + رد كلود الشخصي v33): قراية الطلبات والمنيو ثم تحديث التوفر في دورة واحدة.
   # الكود والإعدادات من الريبو الخاص وقت التشغيل (مش متنسخة هنا)، والنتيجة في فرع data الخاص، والسجل العام كلمة واحدة.
   # بيشتغل بس لو أسرار جاهز موجودة هنا والريبو الخاص قايل runner=machine (config/jahez_runner.json)، غير كده الـWorker بيشغّل الـworkflows القديمة.
+  # علامة حالة في فرع data الخاص (من غير أي قيمة سر): هل أسرار جاهز موجودة هنا، ومين المشغّل
+  python3 - "$ROOT/db1/data/health/jz_machine.json" "${CLIENT_C0001_JAHEZ_TOKEN:+1}" <<'PY' >>"$LOG" 2>&1 || true
+import json, sys, os, datetime
+os.makedirs(os.path.dirname(sys.argv[1]), exist_ok=True)
+p = sys.argv[1]; h = json.load(open(p)) if os.path.exists(p) else {}
+h.update(secrets=sys.argv[2] == "1", seen_utc=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:00Z"))
+json.dump(h, open(p, "w"), indent=1)
+PY
   [ -n "${CLIENT_C0001_JAHEZ_TOKEN:-}" ] || { echo "skip"; return 0; }
   case ",${PLATFORM_PAUSE:-}," in *,jahez,*|*,all,*) echo "paused"; return 0;; esac
   local C1="$ROOT/c1code" J="$ROOT/jw" S="$ROOT/js"

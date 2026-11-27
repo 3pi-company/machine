@@ -9,18 +9,58 @@ R1="https://x-access-token:${PUSH_TOKEN}@github.com/3pi-company/c0001-dashboard.
 cp_if() { [ -f "$1" ] && cp "$1" "$2"; }
 verdict() { grep -o '"result": *"[a-z_]*"' "$1" 2>/dev/null | head -1 | sed 's/.*: *//' || true; }
 
-hist() {  # $1 مجلد الفرع: بيحدّث لقطة قيمة المخزون اليومية data/store/stock_history.json (آخر قيمة في اليوم بتوقيت الرياض)
+hist() {  # $1 مجلد الفرع: لقطة قيمة المخزون اليومية + أيام النفاد لكل صنف + بيانات الأصناف اللي عليها رصيد (للمشتريات)
   python3 - "$1" <<'PY' >>"$LOG" 2>&1 || true
-import json, os, sys, datetime
-d = sys.argv[1]; sp = os.path.join(d, "data/store/stock.json"); hp = os.path.join(d, "data/store/stock_history.json")
+import json, os, sys, glob, datetime
+d = sys.argv[1]; S = os.path.join(d, "data/store")
+sp = os.path.join(S, "stock.json"); hp = os.path.join(S, "stock_history.json")
 try:
-    st = json.load(open(sp)); v = st["valuation"]
+    st = json.load(open(sp))
 except Exception:
     sys.exit(0)
+now = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)
+day = now.strftime("%Y-%m-%d")
+v = st.get("valuation") or {}
 h = json.load(open(hp)) if os.path.exists(hp) else {}
-day = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)).strftime("%Y-%m-%d")
 h[day] = {"total": v.get("total"), "by_category": v.get("by_category"), "unpriced": v.get("items_unpriced"), "at_utc": st.get("as_of_utc")}
 json.dump(h, open(hp, "w"), ensure_ascii=False, separators=(",", ":"))
+# أيام النفاد (رد كلود الشخصي 2026-11-27): لكل لقطة رصيد جديدة بنعد الأصناف اللي رصيدها صفر أو مش موجودة في اللقطة
+qty = st.get("qty") or {}
+prods = json.load(open(os.path.join(S, "products.json"))) if os.path.exists(os.path.join(S, "products.json")) else {}
+os.makedirs(os.path.join(S, "stock_days"), exist_ok=True)
+fp = os.path.join(S, "stock_days", day[:7] + ".json")
+sd = json.load(open(fp)) if os.path.exists(fp) else {}
+e = sd.setdefault(day, {"n": 0, "out": {}, "last": None})
+if st.get("as_of_utc") and st.get("as_of_utc") != e.get("last"):
+    e["n"] += 1; e["last"] = st.get("as_of_utc")
+    for pid in set(qty) | set(prods):
+        if float(qty.get(pid) or 0) <= 0:
+            e["out"][pid] = e["out"].get(pid, 0) + 1
+    json.dump(sd, open(fp, "w"), separators=(",", ":"))
+# أول يوم الصنف ظهر في رصيد الفرع (عشان الصنف الجديد يتحسب على أيام وجوده). الموجودين أول يوم بياخدوا _start
+fsp = os.path.join(S, "first_seen.json")
+fs = json.load(open(fsp)) if os.path.exists(fsp) else {"_start": day}
+ch = False
+for pid, qv in qty.items():
+    if pid not in fs and float(qv or 0) > 0:
+        fs[pid] = fs["_start"] if day == fs["_start"] else day; ch = True
+if ch or not os.path.exists(fsp):
+    json.dump(fs, open(fsp, "w"), separators=(",", ":"))
+# بيانات الأصناف اللي عليها رصيد ومش في products.json (من الماستر)
+ms = sorted(glob.glob(os.path.join(d, "data/master/master_*.json")))
+if ms:
+    try:
+        mi = {str(x.get("product_id")): x for x in json.load(open(ms[0])).get("items", [])}
+        sp2 = {}
+        for pid in qty:
+            if pid in prods or pid not in mi:
+                continue
+            x = mi[pid]
+            sp2[pid] = {"code": x.get("code"), "n": x.get("name_ar") or x.get("name_en"), "cat": x.get("category"),
+                        "cost": x.get("cost"), "bc": x.get("barcode") or None}
+        json.dump(sp2, open(os.path.join(S, "stock_products.json"), "w"), ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        pass
 PY
 }
 

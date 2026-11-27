@@ -64,6 +64,13 @@ if ms:
 PY
 }
 
+# عدّاد طلبات المنصات (2026-11-28): بعد كل دورة بيجمع أرقام الطلبات من ملفات الصحة في data/health/calls.json، وقبل كل مهمة بيفرمل لو الساعة وصلت السقف
+METER="$CODE/tools/meter.py"; LIMITS="$CODE/config/limits.json"
+meter() {  # $1 مجلد الفرع، والباقي name=platform:path:field
+  local d="$1"; shift
+  ( cd "$ROOT" && python3 "$METER" count "$d/data/health/calls.json" "$LIMITS" "$@" ) >>"$LOG" 2>&1 || true
+}
+
 push_data() {  # $1 مجلد الفرع، $2 الـremote
   ( cd "$1" && git config user.name "$GN" && git config user.email "$GE" && git add data
     if ! git diff --cached --quiet; then
@@ -78,15 +85,19 @@ c0002() {
   cp_if db2/data/rest_store/pos_store.json w2/data/rest_store/; cp_if db2/data/master/master_c0002.json w2/data/master/
   cp_if db2/data/health/sync.json w2/prev_health.json
   cp_if db2/data/health/stock.json w2/prev_stock_health.json   # الرصيد مرة في الساعة بس (2026-11-26)
-  ( cd w2 && timeout 120 python ../code/c0002/sync.py ) >>"$LOG" 2>&1 || true
-  ( cd w2 && timeout 120 python ../code/c0002/stock_pull.py ) >>"$LOG" 2>&1 || true
+  local brk=""; python3 "$METER" brake db2/data/health/calls.json "$LIMITS" julib >/dev/null || brk=" brake"
+  if [ -z "$brk" ]; then
+    ( cd w2 && timeout 120 python ../code/c0002/sync.py ) >>"$LOG" 2>&1 || true
+    ( cd w2 && timeout 120 python ../code/c0002/stock_pull.py ) >>"$LOG" 2>&1 || true
+  fi
   mkdir -p db2/data/health db2/data/rest_store db2/data/store
   cp_if w2/out/data/rest_store/pos_store.json db2/data/rest_store/
   cp_if w2/out/data/health/sync.json db2/data/health/; cp_if w2/out/data/health/stock.json db2/data/health/
   [ -d w2/out/data/store ] && cp -r w2/out/data/store/. db2/data/store/
   hist "$ROOT/db2"
+  meter "$ROOT/db2" julib_sync=julib:db2/data/health/sync.json:requests\|requests_used julib_stock=julib:db2/data/health/stock.json:requests
   push_data "$ROOT/db2" "$R2"
-  echo "c0002: $(verdict w2/out/data/health/sync.json)"
+  echo "c0002: $(verdict w2/out/data/health/sync.json)$brk"
 }
 
 c0001() {
@@ -98,8 +109,11 @@ c0001() {
   mkdir -p "$CODE/c0001/data/rest_store"; cp_if db1/data/rest_store/pos_store.json "$CODE/c0001/data/rest_store/"
   [ -f "$ROOT/db1/data/health/stock.json" ] && cp "$ROOT/db1/data/health/stock.json" "$CODE/c0001/prev_stock_health.json"
   [ -f "$ROOT/db1/data/health/sync.json" ] && cp "$ROOT/db1/data/health/sync.json" "$CODE/c0001/prev_health.json"   # عشان تنبيه الهامش يتقصر على الأصناف المباعة أو اللي في رصيد الفرع (relevant_pids)
-  ( cd "$CODE/c0001" && BACKFILL_DAYS=60 timeout 120 python pull_sales.py ) >>"$LOG" 2>&1 || true
-  ( cd "$CODE/c0001" && timeout 120 python stock_pull.py ) >>"$LOG" 2>&1 || true
+  local brk=""; python3 "$METER" brake db1/data/health/calls.json "$LIMITS" julib >/dev/null || brk=" brake"
+  if [ -z "$brk" ]; then
+    ( cd "$CODE/c0001" && BACKFILL_DAYS=60 timeout 120 python pull_sales.py ) >>"$LOG" 2>&1 || true
+    ( cd "$CODE/c0001" && timeout 120 python stock_pull.py ) >>"$LOG" 2>&1 || true
+  fi
   O="$CODE/c0001/out/data"; mkdir -p db1/data/health db1/data/rest_store db1/data/store
   cp_if "$O/rest_store/pos_store.json" db1/data/rest_store/
   cp_if "$O/health/sync.json" db1/data/health/; cp_if "$O/health/stock.json" db1/data/health/
@@ -113,8 +127,10 @@ c0001() {
       ( cd "$ROOT/c1code" && timeout 60 python telegram_notify.py build "$ROOT/db1/data" "$ROOT/db1/data/jahez" ) >>"$LOG" 2>&1 || true
     fi
   fi
+  meter "$ROOT/db1" julib_sync=julib:db1/data/health/sync.json:requests\|requests_used julib_stock=julib:db1/data/health/stock.json:requests \
+        jahez_read=jahez:db1/data/jahez/health.json:api_calls jahez_sync=jahez:db1/data/jahez/sync_health.json:api_calls
   push_data "$ROOT/db1" "$R1"
-  echo "c0001: $(verdict "$O/health/sync.json") jz:${jz:-?}"
+  echo "c0001: $(verdict "$O/health/sync.json")$brk jz:${jz:-?}"
 }
 
 jahez1() {  # جاهز لـC-0001 (قرار المسؤول 2026-11-27 + رد كلود الشخصي v33): قراية الطلبات والمنيو ثم تحديث التوفر في دورة واحدة.
@@ -149,6 +165,7 @@ print(1 if (now - last).total_seconds() / 60 >= (28 if 6 <= now.hour <= 23 else 
 PY
 )
   [ "$due" = "1" ] || { echo "wait"; return 0; }
+  python3 "$METER" brake "$ROOT/db1/data/health/calls.json" "$LIMITS" jahez >/dev/null || { echo "brake"; return 0; }
   ( cd "$C1" && timeout 120 python -m pytest -q tests/test_jahez_ro.py tests/test_jahez_sync.py ) >>"$LOG" 2>&1 || { echo "tests-fail"; return 1; }
   mkdir -p "$J/prev" "$S/in" "$S/config" "$ROOT/db1/data/jahez"
   cp "$ROOT"/db1/data/jahez/*.json "$J/prev/" 2>/dev/null || true

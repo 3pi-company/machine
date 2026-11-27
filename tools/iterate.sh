@@ -105,8 +105,48 @@ c0001() {
   cp_if "$O/health/sync.json" db1/data/health/; cp_if "$O/health/stock.json" db1/data/health/
   [ -d "$O/store" ] && cp -r "$O/store/." db1/data/store/
   hist "$ROOT/db1"
+  local jz; jz=$(jahez1 2>>"$LOG" || true)
   push_data "$ROOT/db1" "$R1"
-  echo "c0001: $(verdict "$O/health/sync.json")"
+  echo "c0001: $(verdict "$O/health/sync.json") jz:${jz:-?}"
+}
+
+jahez1() {  # جاهز لـC-0001 (قرار المسؤول 2026-11-27 + رد كلود الشخصي v33): قراية الطلبات والمنيو ثم تحديث التوفر في دورة واحدة.
+  # الكود والإعدادات من الريبو الخاص وقت التشغيل (مش متنسخة هنا)، والنتيجة في فرع data الخاص، والسجل العام كلمة واحدة.
+  # بيشتغل بس لو أسرار جاهز موجودة هنا والريبو الخاص قايل runner=machine (config/jahez_runner.json)، غير كده الـWorker بيشغّل الـworkflows القديمة.
+  [ -n "${CLIENT_C0001_JAHEZ_TOKEN:-}" ] || { echo "skip"; return 0; }
+  case ",${PLATFORM_PAUSE:-}," in *,jahez,*|*,all,*) echo "paused"; return 0;; esac
+  local C1="$ROOT/c1code" J="$ROOT/jw" S="$ROOT/js"
+  rm -rf "$C1" "$J" "$S"
+  git clone -q --depth 1 --branch main "https://x-access-token:${PUSH_TOKEN}@github.com/3pi-company/c0001-dashboard.git" "$C1" >>"$LOG" 2>&1 || { echo "clone-fail"; return 1; }
+  python3 -c "import json,sys; sys.exit(0 if json.load(open('$C1/config/jahez_runner.json')).get('runner')=='machine' else 1)" 2>/dev/null || { echo "off"; return 0; }
+  # موعد الدورة: كل 30 دقيقة من 9 الصبح لـ2 بالليل بتوقيت الرياض (6–23 UTC)، وكل ساعة غير كده. المرجع: آخر تشغيلة في فرع data
+  local due
+  due=$(python3 - "$ROOT/db1/data/jahez/sync_health.json" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+try:
+    h = json.load(open(sys.argv[1])); t = h.get("run_at_utc") or h.get("last_success_utc")
+    last = datetime.fromisoformat(t.replace("Z", "+00:00"))
+except Exception:
+    print(1); sys.exit()
+now = datetime.now(timezone.utc)
+print(1 if (now - last).total_seconds() / 60 >= (28 if 6 <= now.hour <= 23 else 58) else 0)
+PY
+)
+  [ "$due" = "1" ] || { echo "wait"; return 0; }
+  ( cd "$C1" && timeout 120 python -m pytest -q tests/test_jahez_ro.py tests/test_jahez_sync.py ) >>"$LOG" 2>&1 || { echo "tests-fail"; return 1; }
+  mkdir -p "$J/prev" "$S/in" "$S/config" "$ROOT/db1/data/jahez"
+  cp "$ROOT"/db1/data/jahez/*.json "$J/prev/" 2>/dev/null || true
+  ( cd "$J" && PYTHONPATH="$C1" timeout 300 python "$C1/jahez_pull.py" ) >>"$LOG" 2>&1 || true
+  cp "$J"/out/data/jahez/*.json "$ROOT/db1/data/jahez/" 2>/dev/null || true
+  cp "$C1/config/jahez_sync.json" "$C1/config/jahez_excluded.json" "$S/config/"
+  cp_if "$ROOT/db1/data/jahez/catalog.json" "$S/in/"; cp_if "$ROOT/db1/data/store/stock.json" "$S/in/"
+  cp_if "$ROOT/db1/data/master/master_c0001.json" "$S/in/"
+  cp_if "$ROOT/db1/data/jahez/sync_state.json" "$S/in/"; cp_if "$ROOT/db1/data/jahez/sync_health.json" "$S/in/"
+  ( cd "$S" && PYTHONPATH="$C1" timeout 900 python "$C1/jahez_sync.py" ) >>"$LOG" 2>&1 || true
+  cp "$S"/out/data/jahez/sync_*.json "$ROOT/db1/data/jahez/" 2>/dev/null || true
+  cp "$S"/out/data/jahez/price_*.json "$ROOT/db1/data/jahez/" 2>/dev/null || true
+  echo "$(verdict "$J/out/data/jahez/health.json")/$(verdict "$S/out/data/jahez/sync_health.json")"
 }
 
 c0002 || true

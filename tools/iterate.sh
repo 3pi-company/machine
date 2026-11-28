@@ -129,6 +129,19 @@ c0001() {
   fi
   meter "$ROOT/db1" julib_sync=julib:db1/data/health/sync.json:requests\|requests_used julib_stock=julib:db1/data/health/stock.json:requests \
         jahez_read=jahez:db1/data/jahez/health.json:api_calls jahez_sync=jahez:db1/data/jahez/sync_health.json:api_calls
+  # تاريخ انتهاء توكن الحلقة (PUSH_TOKEN) من رد GitHub نفسه، عشان غرفة العمليات تنبّه قبلها (2026-11-28). من غير أي قيمة سر
+  python3 - "$ROOT/db1/data/health/tokens.json" <<'PY' >>"$LOG" 2>&1 || true
+import json, os, sys, urllib.request, datetime
+try:
+    r = urllib.request.urlopen(urllib.request.Request("https://api.github.com/rate_limit", headers={"Authorization": "Bearer " + os.environ.get("PUSH_TOKEN", ""), "User-Agent": "3pi-machine"}), timeout=20)
+    exp = r.headers.get("github-authentication-token-expiration")
+except Exception:
+    exp = "unknown"
+p = sys.argv[1]; h = json.load(open(p)) if os.path.exists(p) else {}
+if h.get("push_token_exp") != exp or h.get("day") != datetime.date.today().isoformat():
+    h.update(push_token_exp=exp, day=datetime.date.today().isoformat())
+    json.dump(h, open(p, "w"), indent=1)
+PY
   push_data "$ROOT/db1" "$R1"
   echo "c0001: $(verdict "$O/health/sync.json")$brk jz:${jz:-?}"
 }

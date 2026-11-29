@@ -96,6 +96,16 @@ c0002() {
   [ -d w2/out/data/store ] && cp -r w2/out/data/store/. db2/data/store/
   hist "$ROOT/db2"
   meter "$ROOT/db2" julib_sync=julib:db2/data/health/sync.json:requests\|requests_used julib_stock=julib:db2/data/health/stock.json:requests
+  # نصوص تيليجرام للرشيدي (2026-11-29): التقرير الدوري وملخص اليوم بيتبنوا كل دورة، والـWorker هو اللي بيبعت (بعد ما الرشيدي يفعّل تيليجرام)
+  [ -f "$ROOT/c1code/telegram_notify.py" ] || git clone -q --depth 1 --branch main "https://x-access-token:${PUSH_TOKEN}@github.com/3pi-company/c0001-dashboard.git" "$ROOT/c1code" >>"$LOG" 2>&1 || true
+  if [ -f "$ROOT/c1code/telegram_notify.py" ]; then
+    export TG_CLIENT=c0002
+    ( cd "$ROOT/c1code" && timeout 60 python telegram_notify.py live "$ROOT/db2/data" "$ROOT/db2/data/live" ) >>"$LOG" 2>&1 || true
+    if [ "$(TZ=Asia/Riyadh date +%-H)" -lt 12 ]; then
+      ( cd "$ROOT/c1code" && timeout 60 python telegram_notify.py build "$ROOT/db2/data" "$ROOT/db2/data/live" ) >>"$LOG" 2>&1 || true
+    fi
+    unset TG_CLIENT
+  fi
   push_data "$ROOT/db2" "$R2"
   echo "c0002: $(verdict w2/out/data/health/sync.json)$brk"
 }

@@ -3,8 +3,7 @@
 # ⚠️ لو الدقايق الخاصة رجعت: عطّل واحد من الاتنين (الـschedule هنا أو الـdispatch من Worker 3pi-cron) عشان ما يبقاش في كاتبين.
 name: c0001-jahez
 on:
-  schedule:
-    - cron: "*/30 * * * *"
+  # الجدولة اتعطّلت 2026-12-09: الحلقة المركزية (sync.yml) بتشغّل مزامنة جاهز لعلي كل ~10 دقايق وبتكتب في data، فتشغيله هنا كمان = كاتبين. يفضل للتشغيل اليدوي بس.
   workflow_dispatch:
     inputs:
       mode: { description: "shadow أو write (فاضي = حسب config)", default: "" }

@@ -1,0 +1,80 @@
+# مزامنة توفر جاهز لـC-0001 (علي) من رصيد جوليب: نفس خطوات `c0001-dashboard/.github/workflows/jahez_sync.yml` لكن بتشتغل هنا (ريبو عام = دقايق مجانية).
+# السبب: دقايق الريبوهات الخاصة خلصت (2026-12-08) فالـworkflow الخاص وقف. الكود والبيانات في الريبو الخاص، بيتسحبوا بتوكن الدفع، والسجل هنا صامت (سطر JSON فيه أرقام بس).
+# ⚠️ لو الدقايق الخاصة رجعت: عطّل واحد من الاتنين (الـschedule هنا أو الـdispatch من Worker 3pi-cron) عشان ما يبقاش في كاتبين.
+name: c0001-jahez
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode: { description: "shadow أو write (فاضي = حسب config)", default: "" }
+      max_changes: { description: "حد التغييرات (فاضي = حسب config)", default: "" }
+      price: { description: "1 = تحديث السعر بدل التوفر", default: "0" }
+      max_jump: { description: "أقصى تغيير في السعر من غير مراجعة (0.25 = 25%)", default: "" }
+concurrency: { group: c0001-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  sync:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0001_JAHEZ_TOKEN: ${{ secrets.CLIENT_C0001_JAHEZ_TOKEN }}
+      CLIENT_C0001_JAHEZ_STORE_ID: ${{ secrets.CLIENT_C0001_JAHEZ_STORE_ID }}
+      CLIENT_C0001_JAHEZ_BRANCH_ID: ${{ secrets.CLIENT_C0001_JAHEZ_BRANCH_ID }}
+      REPO: 3pi-company/c0001-dashboard
+    steps:
+      - name: Guard
+        run: |
+          [ -n "$PUSH_TOKEN" ] && [ -n "$CLIENT_C0001_JAHEZ_TOKEN" ] && [ -n "$CLIENT_C0001_JAHEZ_STORE_ID" ] && [ -n "$CLIENT_C0001_JAHEZ_BRANCH_ID" ] || { echo "ناقص سر: PUSH_TOKEN أو CLIENT_C0001_JAHEZ_TOKEN/STORE_ID/BRANCH_ID"; exit 1; }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Code + inputs from private repo
+        run: |
+          set -e
+          R="https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git"
+          git clone -q --depth 1 --branch main "$R" code 2>/dev/null
+          git clone -q --depth 1 --branch data "$R" databranch 2>/dev/null
+          mkdir -p work/in work/config
+          cp code/config/jahez_sync.json code/config/jahez_excluded.json work/config/
+          cp databranch/data/jahez/catalog.json work/in/
+          cp databranch/data/store/stock.json work/in/
+          cp databranch/data/master/master_c0001.json work/in/
+          cp databranch/data/jahez/sync_state.json work/in/ 2>/dev/null || true
+          cp databranch/data/jahez/sync_health.json work/in/ 2>/dev/null || true
+      - name: Tests first (silent)
+        working-directory: code
+        run: pip install -q pytest >/dev/null 2>&1 && python -m pytest -q tests/test_jahez_sync.py tests/test_jahez_ro.py >/tmp/t.out 2>&1 || { echo "tests failed"; exit 1; }
+      - name: Sync (silent log)
+        working-directory: work
+        env:
+          MODE: ${{ inputs.mode }}
+          MAX_CHANGES: ${{ inputs.max_changes }}
+          PRICE_MAX_JUMP: ${{ inputs.max_jump }}
+          PRICE: ${{ inputs.price }}
+        run: |
+          set +e
+          python ../code/jahez_sync.py >../run.out 2>../run.err; rc=$?
+          tail -n 1 ../run.out | cut -c1-300
+          [ $rc -eq 0 ] || echo "exit $rc"
+          exit $rc
+      - name: Save state, report, health (data + deploy)
+        if: always()
+        run: |
+          set -e
+          ls work/out/data/jahez >/dev/null 2>&1 || exit 0
+          R="https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git"
+          cfg() { git config user.name "3pi"; git config user.email "3pi-company@users.noreply.github.com"; }
+          pushb() { git push -q "$R" "HEAD:$1" 2>/dev/null || (git pull -q --rebase "$R" "$1" 2>/dev/null && git push -q "$R" "HEAD:$1" 2>/dev/null); }
+          cd databranch && cfg && mkdir -p data/jahez && (cp ../work/out/data/jahez/sync_*.json ../work/out/data/jahez/price_*.json data/jahez/ 2>/dev/null || cp ../work/out/data/jahez/sync_*.json data/jahez/)
+          git add data/jahez
+          git diff --cached --quiet || git commit -q -m "jahez-sync ${GITHUB_RUN_ID}"
+          pushb data
+          cd ..
+          if git ls-remote --exit-code --heads "$R" deploy >/dev/null 2>&1; then
+            git clone -q --depth 1 --branch deploy "$R" p 2>/dev/null && cd p && cfg && mkdir -p data/jahez && (cp ../work/out/data/jahez/sync_*.json ../work/out/data/jahez/price_*.json data/jahez/ 2>/dev/null || cp ../work/out/data/jahez/sync_*.json data/jahez/)
+            git add data/jahez
+            git diff --cached --quiet || git commit -q -m "jahez-sync ${GITHUB_RUN_ID}"
+            pushb deploy
+          fi

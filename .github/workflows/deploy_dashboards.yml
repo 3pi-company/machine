@@ -1,0 +1,54 @@
+# نشر لوحات 3pi (دوم/فيرا + شيفتي + البورد) على Cloudflare Pages من هنا (ريبو عام = دقايق مجانية).
+# السبب: دقايق الريبوهات الخاصة خلصت (2026-12-08) فـ deploy_* في reference-master ما بتشتغلش.
+# الكود بيتسحب من reference-master (خاص) بـ PUSH_TOKEN، والسجل صامت (ما بيطبع أسرار).
+# يدوي فقط. المدخل target: all أو doom أو shifty أو board.
+name: deploy-dashboards
+on:
+  workflow_dispatch:
+    inputs:
+      target: { description: "all | doom | shifty | board", default: "all" }
+concurrency: { group: deploy-dashboards, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      DOOM_DATA_WRITE_TOKEN: ${{ secrets.DOOM_DATA_WRITE_TOKEN }}
+      TARGET: ${{ inputs.target }}
+    steps:
+      - name: Guard
+        run: |
+          [ -n "$PUSH_TOKEN" ] && [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ] || { echo "ناقص سر: PUSH_TOKEN أو CF_API_TOKEN أو CF_ACCOUNT_ID"; exit 1; }
+          echo "::add-mask::$PUSH_TOKEN"; echo "::add-mask::$CF_API_TOKEN"
+          echo "CLOUDFLARE_ACCOUNT_ID=$(printf %s "$CF_ACCOUNT_ID" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          echo "CLOUDFLARE_API_TOKEN=$(printf %s "$CF_API_TOKEN" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+      - name: Clone reference-master
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -2
+          cd rm && git log --oneline -1
+      - name: Doom + Vera
+        if: ${{ inputs.target == 'all' || inputs.target == 'doom' }}
+        working-directory: rm
+        run: |
+          set -o pipefail
+          # حقن توكن كتابة التارجت لو موجود (الأسرار التانية بتفضل زي ما هي في المشروع)
+          [ -n "$DOOM_DATA_WRITE_TOKEN" ] && python3 tools/deploy_doom.py setup || echo "تخطي setup (مفيش DOOM_DATA_WRITE_TOKEN)"
+          cd doom_cf
+          npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-doom --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -8
+      - name: Shifty
+        if: ${{ inputs.target == 'all' || inputs.target == 'shifty' }}
+        working-directory: rm/shifty_cf
+        run: |
+          set -o pipefail
+          npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-shifty --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -8
+      - name: Board
+        if: ${{ inputs.target == 'all' || inputs.target == 'board' }}
+        working-directory: rm/board_cf
+        run: |
+          set -o pipefail
+          npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-board --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -8

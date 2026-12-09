@@ -1,0 +1,29 @@
+# الاستخراج النهائي من المشروع الشخصي قبل حذفه (قرار المالك 2026-12-09): سحب قراءة فقط لكل الريبوهات بحدود أوسع (ملفات حتى 60MB، من غير استبعاد بالاسم)
+# مع استبعاد الصور/الفيديو/الأرشيفات، وأي ملف محتواه فيه سر فعلي بيتسجّل مساره بس (القيمة بتتنقل من المالك). النتيجة في فرع خاص `final-2026-12` من personal-mirror.
+# أسرار مطلوبة في machine: PERSONAL_RO_TOKEN (PAT قراءة) وPERSONAL_REPOS (نفس القيمة اللي في personal-mirror) وPUSH_TOKEN. يدوي، والسجل صامت.
+name: final-extract
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      MAX_MB: "60"
+      RELAX_NAMES: "1"
+    steps:
+      - name: Guard
+        run: |
+          [ -n "$PUSH_TOKEN" ] && [ -n "$PERSONAL_RO_TOKEN" ] && [ -n "$PERSONAL_REPOS" ] || { echo "ناقص سر: PUSH_TOKEN أو PERSONAL_RO_TOKEN أو PERSONAL_REPOS"; exit 1; }
+          echo "::add-mask::$PUSH_TOKEN"; echo "::add-mask::$PERSONAL_RO_TOKEN"
+      - name: Extract
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/personal-mirror.git pm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd pm && git checkout -q -b final-2026-12 && python3 tools/pull.py 2>&1 | tail -30
+          git config user.name 3pi; git config user.email 3pi@users.noreply.github.com
+          git add -A && git commit -q -m "final extraction before personal project deletion" || true
+          git -c http.extraHeader="$H" push -q origin final-2026-12 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -2

@@ -31,6 +31,13 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -2
           cd rm && git log --oneline -1
+      - name: Isolation gate (no cross-tenant leaks)
+        if: ${{ inputs.target == 'all' || inputs.target == 'doom' }}
+        run: |
+          set -e
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -2
+          cd rm && node tools/isolation_check.mjs ../dd
       - name: Doom + Vera
         if: ${{ inputs.target == 'all' || inputs.target == 'doom' }}
         working-directory: rm

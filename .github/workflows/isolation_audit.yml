@@ -1,0 +1,25 @@
+# تدقيق عزل الشركات اليومي (2026-12-09): بيشغّل كود الـFunction الحقيقي على بيانات doom-data الحالية ويفشل لو أي لوحة بتخدم أثر شركة تانية. الفشل = تشغيل أحمر في Actions.
+name: isolation-audit
+on:
+  schedule:
+    - cron: "37 4 * * *"
+  workflow_dispatch: {}
+permissions: { contents: read }
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - name: Guard
+        run: |
+          [ -n "$PUSH_TOKEN" ] || { echo "ناقص سر PUSH_TOKEN"; exit 1; }
+          echo "::add-mask::$PUSH_TOKEN"
+      - name: Clone code and data
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -2
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -2
+      - name: Isolation check
+        run: cd rm && node tools/isolation_check.mjs ../dd

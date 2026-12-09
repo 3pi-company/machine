@@ -1,0 +1,37 @@
+# سحب بيانات صفحات سلة العامة (ماركة/وصف/ضريبة) لباركودات فوزي (خطة v89) في ريبو عام = دقايق مجانية.
+# النتايج بتتحفظ في ريبو **خاص** (customers) مش artifacts عامة، والسجل صامت. يدوي. طلب واحد/متجر، ≥4 ثواني، توقف عند 401/403/429.
+name: c0008-pull-v89
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: { shard: [0,1,2,3,4,5,6,7] }
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SHARD: "${{ matrix.shard }}/8"
+      PLAN_FILE: tax_pull_plan_v89.csv
+    steps:
+      - name: Guard
+        run: |
+          [ -n "$PUSH_TOKEN" ] || { echo "ناقص PUSH_TOKEN"; exit 1; }
+          echo "::add-mask::$PUSH_TOKEN"
+      - name: Clone
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+      - name: Pull (silent)
+        working-directory: rm/tools/tax_pull
+        run: python3 tax_pull.py >/dev/null 2>&1 || echo "انتهى بكود غير صفري (شغلنا الحفظ برضه)"
+      - name: Save to private repo
+        if: always()
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd cu && mkdir -p office/customers/C-0008/v89_pull && cp ../rm/tools/tax_pull/tax_pull_progress_*.json office/customers/C-0008/v89_pull/ 2>/dev/null || true
+          git config user.name 3pi; git config user.email 3pi@users.noreply.github.com; git add -A
+          git diff --cached --quiet || git commit -q -m "c0008 v89 pull shard ${{ matrix.shard }}"
+          for i in 1 2 3 4 5; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break || { git -c http.extraHeader="$H" pull -q --rebase origin main 2>/dev/null; sleep $((RANDOM%10+3)); }; done

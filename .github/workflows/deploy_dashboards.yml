@@ -6,7 +6,7 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | worker (الـWorker لا يدخل في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | worker | worker_status (الـWorker لا يدخل في all)", default: "all" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -66,3 +66,7 @@ jobs:
           set -o pipefail
           node --check workers/3pi-cron/worker.js
           python3 tools/deploy_worker.py 2>&1 | grep -viE "token|bearer|secret_text" | tail -30
+      - name: Worker status (قراية فقط)
+        if: ${{ inputs.target == 'worker_status' || inputs.target == 'worker' }}
+        working-directory: rm
+        run: python3 tools/worker_status.py 2>&1 | grep -viE "token|bearer" | head -40

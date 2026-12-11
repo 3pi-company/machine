@@ -1,0 +1,27 @@
+# رفع ملف مؤقت (بيانات عامة فقط) من customers إلى R2 تحت مسار عشوائي لاستيراده في Supabase ثم حذفه. inputs: path, key
+name: r2-stage-file
+on:
+  workflow_dispatch:
+    inputs:
+      path: { description: "المسار داخل customers", required: true }
+      key:  { description: "مفتاح R2 (مثلًا _ingest/xxxx/file.json)", required: true }
+      action: { description: "put أو delete", default: "put" }
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      EP: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      B: ${{ secrets.R2_BUCKET }}
+    steps:
+      - name: Run
+        run: |
+          echo "::add-mask::$PUSH_TOKEN"
+          if [ "${{ inputs.action }}" = "delete" ]; then aws s3api delete-object --bucket "$B" --key "${{ inputs.key }}" --endpoint-url "$EP" && echo deleted; exit 0; fi
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          aws s3api put-object --bucket "$B" --key "${{ inputs.key }}" --body "cu/${{ inputs.path }}" --content-type application/json --endpoint-url "$EP" >/dev/null && echo uploaded

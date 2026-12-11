@@ -1,0 +1,22 @@
+# فحص بنية ملفات Open Beauty/Food Facts (Parquet) على HuggingFace — يطبع الأعمدة فقط.
+name: off-describe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: |
+          pip install -q duckdb
+          python3 - <<'PY'
+          import duckdb
+          con=duckdb.connect(); con.execute("INSTALL httpfs; LOAD httpfs;")
+          for n in ("beauty","food"):
+              u=f"https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/{n}.parquet"
+              try:
+                  r=con.execute(f"describe select * from read_parquet('{u}')").fetchall()
+                  print(n,"columns:",[(c[0],c[1][:40]) for c in r][:80])
+                  print(n,"rows",con.execute(f"select count(*) from read_parquet('{u}')").fetchone())
+              except Exception as e: print(n,"ERR",str(e)[:200])
+          PY

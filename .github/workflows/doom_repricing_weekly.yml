@@ -1,0 +1,29 @@
+# إعادة تسعير دوم الآلية (هنجر وجاهز): كل أحد 05:37 UTC. يقرأ جوليب (products.json من doom-data)، يطبّق قاعدة 15%/3% بقرارات المسؤول، ويكتب ملف الاستثناءات وتقرير التغييرات. لا يكتب على أي منصة. السجل: أعداد فقط.
+name: doom-repricing-weekly
+on:
+  schedule: [ { cron: "37 5 * * 0" } ]
+  workflow_dispatch: {}
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+    steps:
+      - name: Run
+        run: |
+          echo "::add-mask::$PUSH_TOKEN"; echo "::add-mask::$C3PI_DATA_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          HD="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          for r in customers reference-master; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          mkdir -p out; PREV=customers/office/doom/repricing/state.json
+          DOOM_DATA=dd DECISIONS=customers/office/doom/repricing_decisions.json LEGACY=customers/office/doom/overrides_legacy_2026-12-02.json ENGINE_DATA=customers/office/doom PREV=$PREV OUT=out python3 reference-master/tools/repricing/reprice_engine.py
+          D=$(date -u +%F)
+          # نتايج خاصة في customers
+          mkdir -p customers/office/doom/repricing; cp out/platform_price_overrides.json out/state.json customers/office/doom/repricing/; cp out/report.json customers/office/doom/repricing/report_$D.json
+          cd customers && git config user.name 3pi && git config user.email 3pi@users.noreply.github.com && git add -A && (git diff --cached --quiet || git commit -q -m "doom repricing $D") && for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break || { git -c http.extraHeader="$H" pull -q --rebase origin main; sleep 4; }; done; cd ..
+          # نسخة يقراها المحرك من doom-data
+          mkdir -p dd/data/repricing; cp out/platform_price_overrides.json dd/data/repricing/; cd dd && git config user.name 3pi && git config user.email 3pi@users.noreply.github.com && git add -A && (git diff --cached --quiet || git commit -q -m "repricing overrides $D") && for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>/dev/null && break || { git -c http.extraHeader="$HD" pull -q --rebase origin main; sleep 4; }; done

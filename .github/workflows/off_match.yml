@@ -1,0 +1,33 @@
+# مطابقة باركودات الكنز مع Open Beauty/Food Facts (ODbL) وحفظ المطابقات (بيانات عامة) في ريبو خاص.
+name: off-match
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  m:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env: { PUSH_TOKEN: "${{ secrets.PUSH_TOKEN }}" }
+    steps:
+      - name: Run
+        run: |
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          pip install -q duckdb
+          python3 - <<'PY'
+          import duckdb, json
+          con=duckdb.connect(); con.execute("INSTALL httpfs; LOAD httpfs;")
+          codes=[l.strip() for l in open('cu/infra/ingest/barcodes_all.txt') if l.strip()]
+          con.execute("create table bc(c varchar)"); con.executemany("insert into bc values (?)",[(c,) for c in codes])
+          out=[]
+          for n in ("beauty","food"):
+              u=f"https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/{n}.parquet"
+              try:
+                  rows=con.execute(f"""select ltrim(code,'0') g, brands b, categories c, quantity q, to_json(product_name)::varchar nm, array_to_string(countries_tags,',') ctr from read_parquet('{u}') p join bc on bc.c=ltrim(p.code,'0')""").fetchall()
+                  print(n,"matched",len(rows))
+                  for g,b,c,q,nm,ctr in rows: out.append({'src':n,'g':g,'b':b,'c':(c or '')[:200],'q':q,'nm':(nm or '')[:300],'ctr':(ctr or '')[:80]})
+              except Exception as e: print(n,"ERR",str(e)[:300])
+          json.dump(out,open('cu/infra/ingest/off_matches.json','w'),ensure_ascii=False,separators=(',',':'))
+          print("total",len(out))
+          PY
+          cd cu && git config user.name 3pi && git config user.email 3pi@users.noreply.github.com && git add -A && git commit -q -m "off matches" && for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break || { git -c http.extraHeader="$H" pull -q --rebase origin main; sleep 5; }; done

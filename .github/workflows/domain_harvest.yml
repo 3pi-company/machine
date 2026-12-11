@@ -1,0 +1,28 @@
+# اكتشاف دومينات متاجر جديدة بالبحث العكسي بالباركود (Serper). يحتاج السر SERPER_API_KEY. النتايج في ريبو خاص.
+name: domain-harvest
+on: { workflow_dispatch: { inputs: { n: { description: "عدد الباركودات", default: "250" } } } }
+permissions: { contents: read }
+jobs:
+  harvest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+      N: ${{ inputs.n }}
+    steps:
+      - name: Clone
+        run: |
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+      - name: Harvest
+        working-directory: rm/tools/brand_pull
+        run: python3 domain_harvest.py
+      - name: Save (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd cu && mkdir -p docs/data && cp ../rm/tools/brand_pull/harvest_domains.csv docs/data/harvest_domains_$(date +%F).csv 2>/dev/null || true
+          git config user.name 3pi; git config user.email 3pi@users.noreply.github.com; git add -A; git diff --cached --quiet || git commit -q -m "domain harvest results"
+          for i in 1 2 3 4 5; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break || { git -c http.extraHeader="$H" pull -q --rebase origin main 2>/dev/null; sleep $((RANDOM%10+3)); }; done

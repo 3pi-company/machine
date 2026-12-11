@@ -1,0 +1,41 @@
+# اختبار قراءة فقط: 7 أصناف عشوائية لكل متجر جاهز (دوم/فيرا): دومين رابط الصورة المخزن عند المنصة (هل مربوط بحساب GitHub الشخصي؟). السجل: دومينات فقط.
+name: image-link-audit
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      DJ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+      DJ_STORE: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+      VJ_TOKEN: ${{ secrets.VERA_JAHEZ_TOKEN }}
+      VJ_STORE: ${{ secrets.VERA_JAHEZ_STORE_ID }}
+    steps:
+      - run: |
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/personal-mirror.git pm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd pm/mirror/juleb-daily-report
+          python3 - <<'PY'
+          import json, os, random, sys, urllib.parse, collections
+          sys.path.insert(0, ".")
+          import jahez_client as jc
+          random.seed(11)
+          for tag, tok, store, cat in (("DOOM", os.environ["DJ_TOKEN"], os.environ["DJ_STORE"], "../../../dd/data/jahez_live_catalog.json"), ("VERA", os.environ["VJ_TOKEN"], os.environ["VJ_STORE"], "../../../dd/data/vera/jahez_live_catalog.json")):
+              if not tok: print(tag, "no token"); continue
+              prods = [p for p in json.load(open(cat))["products"] if p.get("integrationId")]
+              hosts = collections.Counter(); n = 0
+              for p in random.sample(prods, 7):
+                  try:
+                      o = jc.fetch_one_product(tok, store, p["integrationId"]) or {}
+                      ims = o.get("images") or o.get("image") or []
+                      if isinstance(ims, str): ims = [ims]
+                      urls = [(i.get("url") if isinstance(i, dict) else str(i)) for i in ims]
+                      h = urllib.parse.urlparse(urls[0]).netloc if urls and urls[0] else "NO_IMAGE"
+                      hosts[h] += 1; n += 1
+                  except Exception as e: hosts["ERR:" + type(e).__name__] += 1
+              print(tag, "checked", n, dict(hosts))
+          PY

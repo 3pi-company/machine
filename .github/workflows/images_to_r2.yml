@@ -1,0 +1,57 @@
+# نقل صور دوم (19,982 صورة على main) من ريبو المنظمة إلى R2 (نفس المسارات) مع التحقق بـsha256. السجل: أعداد فقط (ريبو عام).
+name: images-to-r2
+on:
+  workflow_dispatch:
+    inputs:
+      limit: { description: "حد أقصى للملفات لكل شريحة (0 = الكل)", default: "40" }
+permissions: { contents: read }
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: { shard: [0,1,2,3,4,5] }
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      SHARD: ${{ matrix.shard }}
+      LIMIT: ${{ inputs.limit }}
+    steps:
+      - name: Manifest
+        run: |
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/treasure-exchange.git te 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          zcat te/to_3pi/v101_reply_2026-12-10/manifest_main.csv.gz > manifest.csv; wc -l < manifest.csv
+      - name: Copy
+        run: |
+          pip install -q boto3
+          python3 - <<'PY'
+          import csv, os, hashlib, urllib.request, concurrent.futures as cf, mimetypes, boto3, botocore
+          sh=int(os.environ["SHARD"]); lim=int(os.environ.get("LIMIT") or 0)
+          rows=[r for k,r in enumerate(csv.DictReader(open("manifest.csv",encoding="utf-8"))) if k%6==sh]
+          if lim: rows=rows[:lim]
+          s3=boto3.client("s3",endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",region_name="auto")
+          B=os.environ["R2_BUCKET"]
+          def one(r):
+              p=r["path"]
+              try:
+                  s3.head_object(Bucket=B,Key=p); return "skip"
+              except botocore.exceptions.ClientError: pass
+              for t in range(3):
+                  try:
+                      d=urllib.request.urlopen(urllib.request.Request("https://raw.githubusercontent.com/3pi-company/doom-product-images/main/"+p,headers={"User-Agent":"3pi-copy"}),timeout=60).read()
+                      if hashlib.sha256(d).hexdigest()!=r["sha256"]: return "badsha"
+                      s3.put_object(Bucket=B,Key=p,Body=d,ContentType=mimetypes.guess_type(p)[0] or "image/jpeg",CacheControl="public, max-age=31536000"); return "ok"
+                  except Exception: pass
+              return "fail"
+          from collections import Counter
+          c=Counter()
+          with cf.ThreadPoolExecutor(12) as ex:
+              for res in ex.map(one,rows): c[res]+=1
+          print("shard",sh,"total",len(rows),dict(c))
+          PY

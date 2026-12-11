@@ -25,8 +25,8 @@ jobs:
         run: |
           echo "::add-mask::$PUSH_TOKEN"
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
-          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/treasure-exchange.git te 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
-          zcat te/to_3pi/v101_reply_2026-12-10/manifest_main.csv.gz > manifest.csv; wc -l < manifest.csv
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git te 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          zcat te/infra/images/manifest_main.csv.gz > manifest.csv; wc -l < manifest.csv
       - name: Copy
         run: |
           pip install -q boto3

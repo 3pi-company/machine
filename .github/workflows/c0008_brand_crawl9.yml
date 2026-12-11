@@ -1,0 +1,38 @@
+# سحب ماركات سلة: خرائط مواقع كاملة وتحقق بالباركود (فوزي). النتايج في ريبو خاص. يدوي، سجل صامت.
+name: c0008-brand-crawl9
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: { shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15] }
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      ONLY: "pharmacista-ksa.com,ekleelabha.com,care-window.com.sa,becarestore.com,herbandoil1.com,henataibah.com,medicalbalsam.com.sa,storeseco.com,rozy.com.sa,saudisafra.com,sehapharmaonline.com,yanabea.sa,alaqialmarkets.net,leadinghealths.com,3nayah.sa,yasminstore.com,draljamal.com,meyajan.com,lafthcare.com,mup-map.com,aliaqtisadia.sa,halfbeauty.com,abyati.sa,rojinapharmacy.com,moonkuwait.com,mybrand.com.sa,adamonline.net,almomayza-alola.com,grocerjy.com,fuchi.sa,eanaab.com,ibeautysa.com,eitara.com,homeutensils.com.sa,cecestores.com,sts-stores.com,sultanperfumes.net,awatltjamalik.com,adwatrading.sa,freesiashop.com,beautiful.sa,sara-makeup.com,lavender-ksa.com,halitlar.com,zahraegypt.com,corailmarket.com,eurasiasupplies.com,mart.mrdeal.lk,economic-warehouse.com,advancedcare1.com,tajclass.com,glow-more.com,hawaabeauty.com,ngbeauty.com,careroutine1.com,juraah.sa,well-hub.com,domhksa.com,dermoailem.com,waw.sa,nhdah.com,cozybaby.sa,soulstore.sa"
+      DELAY: "5"
+      SHARD: "${{ matrix.shard }}/16"
+      
+    steps:
+      - name: Guard
+        run: |
+          [ -n "$PUSH_TOKEN" ] || { echo "ناقص PUSH_TOKEN"; exit 1; }
+          echo "::add-mask::$PUSH_TOKEN"
+      - name: Clone
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+      - name: Pull (silent)
+        working-directory: rm/tools/brand_pull
+        run: python3 brand_crawl.py >/dev/null 2>&1 || echo "انتهى بكود غير صفري (شغلنا الحفظ برضه)"
+      - name: Save to private repo
+        if: always()
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd cu && mkdir -p office/customers/C-0008/brand_pull && cp ../rm/tools/brand_pull/crawl_*.json office/customers/C-0008/brand_pull/ 2>/dev/null || true
+          git config user.name 3pi; git config user.email 3pi@users.noreply.github.com; git add -A
+          git diff --cached --quiet || git commit -q -m "c0008 brand crawl shard ${{ matrix.shard }}"
+          for i in 1 2 3 4 5; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break || { git -c http.extraHeader="$H" pull -q --rebase origin main 2>/dev/null; sleep $((RANDOM%10+3)); }; done

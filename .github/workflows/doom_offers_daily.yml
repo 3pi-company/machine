@@ -1,0 +1,45 @@
+# سحب يومي لبيانات عروض دوم من جوليب (طلب المسؤول 2026-12-13): العروض (الكود/النوع/المدة/الأصناف/times_used) + استخدامها (أسطر الطلبات اللي عليها عروض: كمية، قبل/بعد العرض) لكل يوم/صنف/فرع.
+# قراءة فقط، آخر 3 أيام (تراكمي)، الأرقام تتجمع في doom-data/data/offers/. بيحترم PLATFORM_PAUSE (juleb أو all). السجل العام: أسطر أعداد بس. أول مرة: backfill=120.
+name: doom-offers-daily
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      backfill: { description: "عدد الأيام للسحب (فاضي = 3)", default: "" }
+concurrency: { group: doom-offers, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      JULEB_URL: ${{ secrets.JULEB_URL_DOOM }}
+      JULEB_DB: ${{ secrets.JULEB_DB_DOOM }}
+      JULEB_USER: ${{ secrets.JULEB_USER_DOOM }}
+      JULEB_PASS: ${{ secrets.JULEB_PASS_DOOM }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      MODE: report
+      SINCE_DAYS: ${{ inputs.backfill }}
+      OUT_DIR: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Pull and save (private)
+        run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"; echo "::add-mask::$C3PI_DATA_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          HD="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          export EXISTING_DAILY=dd/data/offers/offers_daily.json
+          python3 rm/tools/juleb_offers/offers.py
+          [ -f out/offers_daily.json ] || exit 0
+          mkdir -p dd/data/offers && cp out/offers_state.json out/offers_daily.json dd/data/offers/
+          cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add data/offers && (git diff --cached --quiet && echo "no change" || git commit -q -m "offers daily $(date -u +%F)")
+          for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1 && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done
+          echo saved

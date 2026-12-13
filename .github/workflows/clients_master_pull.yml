@@ -1,0 +1,72 @@
+# سحب الماستر اليومي لعلي (C-0001) وراشدي (C-0002) من جوليب (قراءة فقط) — نفس خطوات master.yml في ريبوهاتهم الخاصة لكن هنا (ريبو عام = دقايق مجانية).
+# السبب: دقايق الريبوهات الخاصة خلصت (2026-12-08). موافقة المالك 2026-12-13. الكود والبيانات بيتسحبوا بتوكن الدفع، والسجل صامت (أرقام بس).
+# ⚠️ لو الدقايق الخاصة رجعت: عطّل جدولة master.yml في ريبوهات العملاء (كاتبين = ممنوع).
+name: clients-master-pull
+on:
+  schedule:
+    - cron: "10 23 * * *"
+  workflow_dispatch:
+    inputs:
+      client: { description: "c0001 | c0002 | both", default: "both" }
+concurrency: { group: clients-master-pull, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  c0001:
+    if: ${{ (vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0') && (github.event_name == 'schedule' || inputs.client != 'c0002') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0001_JULEB_URL: ${{ secrets.CLIENT_C0001_JULEB_URL }}
+      CLIENT_C0001_JULEB_DB: ${{ secrets.CLIENT_C0001_JULEB_DB }}
+      CLIENT_C0001_JULEB_USER: ${{ secrets.CLIENT_C0001_JULEB_USER }}
+      CLIENT_C0001_JULEB_PASS: ${{ secrets.CLIENT_C0001_JULEB_PASS }}
+      REQ_CAP: "150"
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Pull
+        run: |
+          set -e
+          R="https://x-access-token:${PUSH_TOKEN}@github.com/3pi-company/c0001-dashboard.git"
+          git clone -q --depth 1 --branch main "$R" code 2>/dev/null
+          pip install -q -r code/requirements.txt >/dev/null 2>&1 || true
+          (cd code && python master_pull.py >../run.out 2>../run.err; echo "rc=$?"; tail -n 1 ../run.out | cut -c1-200)
+          [ -f code/out/data/master/master_c0001.json ] || { echo "no output"; exit 1; }
+          git clone -q --depth 1 --branch data "$R" db 2>/dev/null
+          cd db && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          mkdir -p data/master && cp ../code/out/data/master/master_c0001.json data/master/
+          git add data && (git diff --cached --quiet && echo "no change" || git commit -q -m "master ${GITHUB_RUN_ID}")
+          git push -q "$R" HEAD:data 2>/dev/null || (git pull -q --rebase "$R" data 2>/dev/null && git push -q "$R" HEAD:data 2>/dev/null)
+          echo done
+  c0002:
+    if: ${{ (vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0') && (github.event_name == 'schedule' || inputs.client != 'c0001') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0002_JULEB_URL: ${{ secrets.CLIENT_C0002_JULEB_URL }}
+      CLIENT_C0002_JULEB_API_KEY: ${{ secrets.CLIENT_C0002_JULEB_API_KEY }}
+      REQ_CAP: "120"
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Pull
+        run: |
+          set -e
+          R="https://x-access-token:${PUSH_TOKEN}@github.com/3pi-company/c0002-dashboard.git"
+          git clone -q --depth 1 --branch main "$R" code 2>/dev/null
+          git clone -q --depth 1 --branch data "$R" db 2>/dev/null
+          pip install -q -r code/requirements.txt >/dev/null 2>&1 || true
+          mkdir -p work/data/rest_store
+          (cd work && python ../code/master_pull.py >../run.out 2>../run.err; echo "rc=$?"; tail -n 1 ../run.out | cut -c1-200)
+          [ -f work/out/data/master/master_c0002.json ] || { echo "no output"; exit 1; }
+          cd db && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          mkdir -p data/master && cp ../work/out/data/master/master_c0002.json data/master/
+          git add data && (git diff --cached --quiet && echo "no change" || git commit -q -m "master ${GITHUB_RUN_ID}")
+          for i in 1 2 3 4 5; do
+            git push -q "$R" HEAD:data 2>/dev/null && break
+            git fetch -q --depth 50 "$R" data && (git rebase -q FETCH_HEAD || { git rebase --abort; git reset -q --soft FETCH_HEAD; git commit -q -m "master ${GITHUB_RUN_ID}"; })
+            sleep $((i*5))
+          done
+          echo done

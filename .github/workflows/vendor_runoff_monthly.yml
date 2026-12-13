@@ -1,0 +1,28 @@
+# تقرير «مورد تحت التصريف» الشهري (طلب المسؤول 2026-12-13): مبيعات + أرصدة أصناف كل مورد في tools/vendor_report/vendors.json.
+# قراية من doom-data فقط (صفر نداء لجوليب/المنصات). الناتج بيتحفظ في الريبو الخاص customers (office/doom/vendor_reports/)، والسجل هنا أرقام بس.
+name: vendor-runoff-monthly
+on:
+  schedule:
+    - cron: "43 5 1 * *"
+  workflow_dispatch:
+concurrency: { group: vendor-runoff, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Build + save (private)
+        run: |
+          set -e
+          pip install -q openpyxl
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master doom-data customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          python3 reference-master/tools/vendor_report/vendor_runoff.py doom-data customers/office/doom/vendor_reports
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/doom/vendor_reports && (git diff --cached --quiet && echo "no change" || git commit -q -m "vendor runoff report $(date +%Y-%m)")
+          git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; echo saved

@@ -1,0 +1,47 @@
+# عروض دوم على جوليب (طلب المسؤول 2026-12-13): plan = قراءة فقط | apply = إنشاء عرض واحد بكل الأصناف | rollback = تعطيل (ولو DELETE=1 حذف).
+# الكود في reference-master (خاص)، والنتائج تتحفظ في customers/office/doom/offers/ (خاص). السجل العام: أسطر حالة فقط (بدون أسعار أو أسرار).
+name: juleb-offers
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "plan | apply | rollback", default: "plan" }
+      items: { description: "كود=سعر شامل بعد الخصم، مفصولين بفاصلة", default: "" }
+      days: { description: "مدة العرض بالأيام", default: "1" }
+      rollback_id: { description: "رقم العرض للتراجع", default: "" }
+      delete: { description: "1 = حذف بعد التعطيل", default: "0" }
+      expect_current: { description: "كود:السعر الحالي الشامل للتأكد (مثال 101169:13.44)", default: "" }
+concurrency: { group: juleb-offers, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      JULEB_URL: ${{ secrets.JULEB_URL_DOOM }}
+      JULEB_DB: ${{ secrets.JULEB_DB_DOOM }}
+      JULEB_USER: ${{ secrets.JULEB_USER_DOOM }}
+      JULEB_PASS: ${{ secrets.JULEB_PASS_DOOM }}
+      MODE: ${{ inputs.mode }}
+      ITEMS: ${{ inputs.items }}
+      DAYS: ${{ inputs.days }}
+      ROLLBACK_ID: ${{ inputs.rollback_id }}
+      DELETE: ${{ inputs.delete }}
+      OUT_DIR: ${{ github.workspace }}/out
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Run
+        run: |
+          set -e
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          for kv in $(echo "${{ inputs.expect_current }}" | tr ',' ' '); do export "EXPECT_CURRENT_${kv%%:*}=${kv##*:}"; done
+          set +e
+          python3 reference-master/tools/juleb_offers/offers.py; rc=$?
+          set -e
+          mkdir -p customers/office/doom/offers && cp -r out/. customers/office/doom/offers/ 2>/dev/null || true
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/doom/offers && (git diff --cached --quiet || git commit -q -m "juleb offers ${MODE} ${GITHUB_RUN_ID}")
+          git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          exit $rc

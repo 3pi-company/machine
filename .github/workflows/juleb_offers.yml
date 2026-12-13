@@ -4,7 +4,7 @@ name: juleb-offers
 on:
   workflow_dispatch:
     inputs:
-      mode: { description: "plan | apply | rollback", default: "plan" }
+      mode: { description: "plan | apply | rollback | inspect", default: "plan" }
       items: { description: "كود=سعر شامل بعد الخصم، مفصولين بفاصلة", default: "" }
       days: { description: "مدة العرض بالأيام", default: "1" }
       rollback_id: { description: "رقم العرض للتراجع", default: "" }

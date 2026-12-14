@@ -19,7 +19,10 @@ jobs:
       DATA_DIR: ${{ github.workspace }}/db
       OUT_DIR: ${{ github.workspace }}/out
     steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
       - run: |
+          pip install -q requests
           set -e
           for k in PUSH_TOKEN CLIENT_C0001_HUNGERSTATION_CLIENT_NAME CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET CLIENT_C0001_HUNGERSTATION_CHAIN_ID CLIENT_C0001_HUNGERSTATION_VENDOR_ID; do echo "::add-mask::${!k}"; done
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"

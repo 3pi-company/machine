@@ -1,0 +1,27 @@
+# جرد حالة الحلقات في ريبو الحساب الشخصي (أسماء وأحجام ملفات فقط، قراءة فقط) لتخطيط نقل الـstate. السجل العام: أسماء/أحجام مجلدات بدون محتوى.
+name: personal-state-probe
+on:
+  workflow_dispatch:
+    inputs:
+      path: { description: "مسار داخل juleb-daily-report", default: "data/rest_store" }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      P: ${{ inputs.path }}
+    steps:
+      - run: |
+          echo "::add-mask::$PERSONAL_RO_TOKEN"
+          python3 - <<'PY'
+          import os,re,json,urllib.request
+          repo=next(r for r in re.split(r"[,\s]+",os.environ["PERSONAL_REPOS"]) if r.endswith("/juleb-daily-report"))
+          h={"Authorization":"Bearer "+os.environ["PERSONAL_RO_TOKEN"],"Accept":"application/vnd.github+json","User-Agent":"3pi"}
+          def get(p):
+              return json.loads(urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{repo}/contents/{p}",headers=h),timeout=60).read())
+          try: items=get(os.environ["P"])
+          except Exception as e: print("err",str(e)[:100]); raise SystemExit
+          for i in sorted(items,key=lambda x:-x.get("size",0))[:40]: print(i["type"],i["name"],i.get("size"))
+          PY

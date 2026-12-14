@@ -1,0 +1,28 @@
+# تحديث نسخة personal-mirror (قراءة-فقط من ريبوهات كلود الشخصي) من هنا (ريبو عام = دقايق مجانية) بدل workflow الريبو الخاص اللي وقف بسبب الدقايق.
+# بيحتاج أسرار في machine: PERSONAL_RO_TOKEN (قراءة فقط) و PERSONAL_REPOS. السجل العام: أسطر أعداد بس. يدوي + يوميًا.
+name: mirror-personal
+on:
+  workflow_dispatch: {}
+  schedule: [{ cron: "17 3 * * *" }]
+concurrency: { group: mirror-personal, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+    steps:
+      - run: |
+          set -e
+          [ -n "$PERSONAL_RO_TOKEN" ] && [ -n "$PERSONAL_REPOS" ] || { echo "ناقص سر: PERSONAL_RO_TOKEN أو PERSONAL_REPOS في machine"; exit 1; }
+          echo "::add-mask::$PERSONAL_RO_TOKEN"; echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/personal-mirror.git pm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd pm && python3 tools/pull.py 2>&1 | sed -E 's#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -20
+          git config user.name "3pi-mirror"; git config user.email "mirror@3pico.com"
+          git remote set-url origin https://github.com/3pi-company/personal-mirror.git
+          git config http.https://github.com/.extraheader "$H"
+          python3 tools/push_chunks.py 2>&1 | sed -E 's#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -10

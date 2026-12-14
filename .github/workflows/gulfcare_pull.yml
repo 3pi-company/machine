@@ -28,6 +28,7 @@ jobs:
           code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $PUSH_TOKEN" https://api.github.com/repos/3pi-company/c0011-dashboard)
           [ "$code" = "200" ] || { echo "repo c0011-dashboard (private) not found: the owner must create it first"; exit 1; }
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          mkdir -p out/data/g; curl -sf -H "Authorization: Bearer $PUSH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/3pi-company/c0011-dashboard/contents/data/g/stock_history.json?ref=data" -o out/data/g/stock_history.json || rm -f out/data/g/stock_history.json
           python3 rm/tools/gulfcare/pull.py
           [ -d out/data/g ] || exit 0
           rm -rf db && mkdir db && cd db && git init -q -b data && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com

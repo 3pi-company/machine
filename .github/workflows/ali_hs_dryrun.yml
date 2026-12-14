@@ -1,0 +1,34 @@
+# تجربة جافة لـpush هنجرستيشن لعلي (C-0001): قراءة كتالوج هنجر لفرع علي (طلب واحد بصفحات) + حساب خطة PUT واحدة بدون إرسال. صفر كتابة على هنجر.
+# النتيجة (أعداد + SKU) في customers/office/customers/C-0001/hungerstation/. السجل العام: أعداد فقط. بقرار المسؤول 2026-12-14. يحترم PLATFORM_PAUSE (hs/all).
+name: ali-hs-dryrun
+on: { workflow_dispatch: {} }
+concurrency: { group: ali-hs, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  dry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0001_HUNGERSTATION_CLIENT_NAME: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CLIENT_NAME }}
+      CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET }}
+      CLIENT_C0001_HUNGERSTATION_CHAIN_ID: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CHAIN_ID }}
+      CLIENT_C0001_HUNGERSTATION_VENDOR_ID: ${{ secrets.CLIENT_C0001_HUNGERSTATION_VENDOR_ID }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      CODE_DIR: ${{ github.workspace }}/code
+      DATA_DIR: ${{ github.workspace }}/db
+      OUT_DIR: ${{ github.workspace }}/out
+    steps:
+      - run: |
+          set -e
+          for k in PUSH_TOKEN CLIENT_C0001_HUNGERSTATION_CLIENT_NAME CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET CLIENT_C0001_HUNGERSTATION_CHAIN_ID CLIENT_C0001_HUNGERSTATION_VENDOR_ID; do echo "::add-mask::${!k}"; done
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 --branch main https://github.com/3pi-company/c0001-dashboard.git code 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          git -c http.extraHeader="$H" clone -q --depth 1 --branch data https://github.com/3pi-company/c0001-dashboard.git db 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          python3 reference-master/tools/hs_sync/ali_dryrun.py
+          [ -f out/ali_hs_dryrun.json ] || exit 0
+          mkdir -p customers/office/customers/C-0001/hungerstation && cp out/ali_hs_dryrun.json customers/office/customers/C-0001/hungerstation/ali_hs_dryrun_latest.json
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/customers/C-0001/hungerstation && (git diff --cached --quiet || git commit -q -m "ali hs dryrun")
+          git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

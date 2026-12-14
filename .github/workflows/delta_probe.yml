@@ -1,0 +1,28 @@
+# فحص قراءة فقط لموقع دلتا (خدمة للعملاء): شكل صفحة الدخول فقط، بدون طباعة العنوان أو أي بيانات.
+name: delta-probe
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    env:
+      U: ${{ secrets.DELTA_PORTAL_USER }}
+      P: ${{ secrets.DELTA_PORTAL_PASS }}
+      URL: ${{ vars.DELTA_PORTAL_URL || secrets.DELTA_PORTAL_URL }}
+    steps:
+      - run: |
+          pip install -q requests beautifulsoup4
+          python3 - <<'PY'
+          import os,re,requests
+          from bs4 import BeautifulSoup
+          u=os.environ["URL"]; 
+          from urllib.parse import urlparse
+          print("scheme",urlparse(u).scheme,"path",urlparse(u).path or "/")
+          s=requests.Session(); s.headers["User-Agent"]="Mozilla/5.0"
+          r=s.get(u,timeout=30); print("status",r.status_code,"len",len(r.text),"redirects",len(r.history))
+          b=BeautifulSoup(r.text,"html.parser"); print("title",(b.title.string or "").strip()[:80] if b.title else None)
+          for f in b.find_all("form"):
+              print("form method",f.get("method"),"action-path",urlparse(f.get("action") or "").path)
+              for i in f.find_all(["input","select"]): print("  ",i.get("type"),i.get("name"), "(hidden)" if i.get("type")=="hidden" else "")
+          print("scripts",len(b.find_all("script")),"spa-hint","__NEXT_DATA__" in r.text or "ng-app" in r.text or "id=\"root\"" in r.text)
+          PY

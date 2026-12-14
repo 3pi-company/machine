@@ -1,0 +1,52 @@
+# تجربة ظل لنقل فحص كتالوج دوم (جاهز + هنجرستيشن، قراءة فقط) من الحساب الشخصي لمكتبنا (قرار المسؤول: النقل الكامل + موافقته السابقة على نقل فحص الكتالوج).
+# بيشغّل نفس كود الحساب الشخصي (vera_platform_catalog_audit.py بـAUDIT_BRAND=DOOM) من نسخة مؤقتة، والنتيجة بتتحفظ **ظلّيًا** في customers/office/doom/shadow/ (مش بتلمس doom-data ولا ريبو الحساب الشخصي = كاتب واحد). السجل العام: أعداد بس.
+name: shadow-doom-catalog-audit
+on: { workflow_dispatch: {} }
+concurrency: { group: shadow-doom-audit, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      AUDIT_BRAND: DOOM
+      JAHEZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+      JAHEZ_STORE_ID: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+      HUNGERSTATION_CLIENT_ID: ${{ secrets.DOOM_HUNGERSTATION_CLIENT_NAME }}
+      HUNGERSTATION_CLIENT_SECRET: ${{ secrets.DOOM_HUNGERSTATION_CLIENT_SECRET }}
+      HS_CHAIN_ID: ${{ secrets.DOOM_HS_CHAIN_ID }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          for k in PERSONAL_RO_TOKEN PUSH_TOKEN JAHEZ_TOKEN HUNGERSTATION_CLIENT_SECRET HS_CHAIN_ID; do echo "::add-mask::${!k}"; done
+          case ",${PLATFORM_PAUSE// /}," in *,jahez,*|*,hs,*|*,hungerstation,*|*,all,*) echo "PAUSED"; exit 0;; esac
+          REPO=$(python3 - <<'PY'
+          import os,re
+          for r in re.split(r"[,\s]+", os.environ["PERSONAL_REPOS"]):
+              if r.endswith("/juleb-daily-report"): print(r); break
+          PY
+          )
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && pip install -q requests pytz
+          set +e; python vera_platform_catalog_audit.py > ../audit.out 2>&1; rc=$?; set -e
+          echo "audit exit=$rc"; tail -n 3 ../audit.out | sed -E 's#https?://[^ ]+#<url>#g' | cut -c1-200
+          ls data/doom_platform_catalog_audit.json >/dev/null 2>&1 || { echo "no output file"; exit 0; }
+          cd ..
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          mkdir -p cu/office/doom/shadow && for f in doom_platform_catalog_audit doom_jahez_live_catalog_audit doom_hs_live_catalog; do [ -f jdr/data/$f.json ] && cp jdr/data/$f.json cu/office/doom/shadow/; done
+          python3 - <<'PY'
+          import json,os
+          for f in os.listdir("cu/office/doom/shadow"):
+              try: d=json.load(open("cu/office/doom/shadow/"+f)); print(f, {k:(len(v) if isinstance(v,(list,dict)) else v) for k,v in list(d.items())[:8]} if isinstance(d,dict) else len(d))
+              except Exception as e: print(f,"unreadable")
+          PY
+          cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/doom/shadow && (git diff --cached --quiet || git commit -q -m "shadow doom catalog audit")
+          git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

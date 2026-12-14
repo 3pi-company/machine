@@ -1,0 +1,36 @@
+# تجربة ظل (shadow) لنقل خط بيانات دوم: تشغيل كود الحساب الشخصي (juleb_rest_store.py) من هنا على نسخة مؤقتة بوضع القياس فقط (MEASURE_ONLY=1، بدون كتابة ولا push).
+# الغرض: إثبات إن runner مكتبنا + أسرارنا (JULEB_API_KEY_DOOM) بيشغّلوا نفس الكود. السجل العام: أسطر أعداد بس. المرحلة 1 من FULL_MIGRATION_PLAN.
+name: shadow-doom-rest-store
+on: { workflow_dispatch: {} }
+concurrency: { group: shadow-doom, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      JULEB_API_KEY: ${{ secrets.JULEB_API_KEY_DOOM }}
+      JULEB_API_BASE: ${{ secrets.JULEB_URL_DOOM }}/api/v1
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      MEASURE_ONLY: "1"
+      REQ_CAP: "20"
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          echo "::add-mask::$PERSONAL_RO_TOKEN"
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo "PAUSED"; exit 0;; esac
+          # اسم الريبو الشخصي من السر (ما بيتكتبش في أي ملف ولا لوج)
+          REPO=$(python3 - <<'PY'
+          import os,re
+          for r in re.split(r"[,\s]+", os.environ["PERSONAL_REPOS"]):
+              if r.endswith("/juleb-daily-report"): print(r); break
+          PY
+          )
+          [ -n "$REPO" ] || { echo "juleb-daily-report not in PERSONAL_REPOS"; exit 1; }
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && pip install -q requests pytz
+          python juleb_rest_store.py 2>&1 | sed -E 's#https?://[^ ]+#<url>#g' | tail -12

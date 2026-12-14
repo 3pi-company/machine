@@ -1,0 +1,72 @@
+# دورة LIVE لدوم (publish=0 ظل، publish=1 إنتاج بعد تحويل المسؤول وإيقاف حلقة الحساب الشخصي = كاتب واحد). دورة واحدة من حلقة LIVE لدوم (juleb_rest_store ثم live_refresh) من runner مكتبنا على نسخة مؤقتة من ريبو الحساب الشخصي، ومقارنة live_days الناتج بنسخة doom-data. لا كتابة في doom-data ولا ريبو الشخصي. REQ_CAP=80 (نفس حدّهم). المرحلة 1 من الخطة.
+name: doom-live-iteration
+on:
+  workflow_dispatch:
+    inputs:
+      publish: { description: "1 = يكتب live_days والـstate في doom-data (بعد تحويل المسؤول)، 0 = ظل", default: "0" }
+concurrency: { group: doom-live, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      JULEB_API_KEY: ${{ secrets.JULEB_API_KEY_DOOM }}
+      JULEB_API_BASE: ${{ secrets.JULEB_URL_DOOM }}/api/v1
+      PROBE_BRAND: doom
+      REQ_CAP: "80"
+      STATIC_TTL: "3600"
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      PUBLISH: ${{ inputs.publish }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          for k in PERSONAL_RO_TOKEN PUSH_TOKEN C3PI_DATA_TOKEN JULEB_API_KEY; do echo "::add-mask::${!k}"; done
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo "PAUSED"; exit 0;; esac
+          REPO=$(python3 - <<'PY'
+          import os,re
+          for r in re.split(r"[,\s]+", os.environ["PERSONAL_REPOS"]):
+              if r.endswith("/juleb-daily-report"): print(r); break
+          PY
+          )
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && pip install -q requests pytz
+          HD="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git ../dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          [ -f ../dd/state/rest_store/pos_store.json ] && cp ../dd/state/rest_store/pos_store.json data/rest_store/pos_store.json && echo "state from doom-data"
+          export STORE_PATH="$PWD/data/rest_store/pos_store.json" REST_STORE_PATH="$PWD/data/rest_store/pos_store.json"
+          python3 - <<'PY'
+          import json,os; d=json.load(open(os.environ["STORE_PATH"])); print("store before: orders", len(d.get("orders") or d.get("o") or {}))
+          PY
+          set +e; python juleb_rest_store.py > ../store.out 2>&1; echo "rest_store exit=$?"; tail -n 2 ../store.out | sed -E 's#https?://[^ ]+#<url>#g' | cut -c1-240
+          (cd doom_trial_report && python live_refresh.py > ../../live.out 2>&1; echo "live_refresh exit=$?"; tail -n 2 ../../live.out | cut -c1-200)
+          set -e
+          python3 - <<'PY'
+          import json,os
+          d=json.load(open(os.environ["STORE_PATH"])); print("store after: orders", len(d.get("orders") or d.get("o") or {}))
+          l=json.load(open("doom_trial_report/data_cache/live_days.json")); print("live_days (shadow) keys", sorted(l.keys())[:6], "generated_at", l.get("generated_at"))
+          PY
+          cd ..
+          if [ "$PUBLISH" = "1" ]; then
+            mkdir -p dd/state/rest_store dd/data/live
+            cp jdr/data/rest_store/pos_store.json dd/state/rest_store/pos_store.json
+            cp jdr/doom_trial_report/data_cache/live_days.json dd/data/live/live_days.json
+            cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add state data/live && (git diff --cached --quiet && echo "no change" || git commit -q -m "live iteration")
+            for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1 && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done
+            echo published
+          else
+            H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+            git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+            mkdir -p cu/office/doom/shadow && cp jdr/doom_trial_report/data_cache/live_days.json cu/office/doom/shadow/live_days_shadow.json
+            cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add office/doom/shadow && (git diff --cached --quiet || git commit -q -m "shadow live iteration")
+            git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+            echo shadow
+          fi

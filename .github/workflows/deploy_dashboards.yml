@@ -59,7 +59,7 @@ jobs:
         run: |
           set -o pipefail
           npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-board --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -8
-      - name: Clients (لوحات العملاء 3pi-clients: علي/الرشيدي/خليج العناية)
+      - name: Clients (لوحات العملاء 3pi-clients - علي والرشيدي وخليج العناية)
         if: ${{ inputs.target == 'clients' }}
         working-directory: rm
         env:

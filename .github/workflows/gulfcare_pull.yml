@@ -32,7 +32,7 @@ jobs:
           [ -d out/data/g ] || exit 0
           rm -rf db && mkdir db && cd db && git init -q -b data && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           if git -c http.extraHeader="$H" fetch -q --depth 1 https://github.com/3pi-company/c0011-dashboard.git data 2>/dev/null; then git checkout -q -B data FETCH_HEAD; fi
-          mkdir -p data/g && cp ../out/data/g/*.json data/g/
+          mkdir -p data/g data/full && cp ../out/data/g/*.json data/g/ && cp ../out/data/full/*.json data/full/ 2>/dev/null || true
           git add data && (git diff --cached --quiet && echo "no change" || git commit -q -m "pull $(date -u +%FT%H:%MZ)")
           git -c http.extraHeader="$H" push -q https://github.com/3pi-company/c0011-dashboard.git HEAD:data 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           echo published

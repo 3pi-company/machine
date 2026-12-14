@@ -1,9 +1,10 @@
+# أسبوع الفرش (قرار المسؤول 2026-12-14): كل ساعة لحد 2026-12-21 ثم كل ساعتين زي باقي العملاء. الـWorker (3pi-cron) بيشغّله كمان بدقة (جدول GitHub بيتأخر ويتخطى).
 # سحب بيانات صيدلية خليج العناية (C-0011) من جوليب (قراءة فقط) كل ساعتين نهارًا → فرع data في ريبو العميل الخاص c0011-dashboard (اللوحة بتقرا منه فقط).
 # الريبو الخاص c0011-dashboard لازم المسؤول يعمله يدويًا (مرة واحدة). السجل العام: أعداد فقط. يحترم PLATFORM_PAUSE (juleb/all).
 name: gulfcare-pull
 on:
   schedule:
-    - cron: "11 3-19/2 * * *"
+    - cron: "37 3-19 * * *"
   workflow_dispatch: {}
 concurrency: { group: gulfcare, cancel-in-progress: false }
 permissions: { contents: read }
@@ -23,6 +24,7 @@ jobs:
       - name: Pull and publish (private data branch)
         run: |
           set -e
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(date -u +%F)" \> "2026-12-21" ] && [ $(( 10#$(date -u +%H) % 2 )) -eq 0 ]; then echo "skip (after trial week: every 2h)"; exit 0; fi
           echo "::add-mask::$PUSH_TOKEN"
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $PUSH_TOKEN" https://api.github.com/repos/3pi-company/c0011-dashboard)

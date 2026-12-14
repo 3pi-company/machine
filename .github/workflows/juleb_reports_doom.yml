@@ -1,0 +1,74 @@
+# تقارير جوليب الليلية لدوم (نقل من الحساب الشخصي: juleb_reports_nightly): نفس كودهم (juleb_reporting_client.py) من نسخة مؤقتة، بأسرارنا.
+# أولوية الدخول (قرار المسؤول): المستخدم رقم 2 أولًا ثم رقم 1 (بتبديل الأسماء في البيئة). publish=0 ظل (customers) / publish=1 يكتب doom-data/data/juleb_reports (بعد توقيف نسختهم). only = اسم تقرير واحد للتجربة.
+name: juleb-reports-doom
+on:
+  workflow_dispatch:
+    inputs:
+      publish: { description: "0 ظل | 1 doom-data", default: "0" }
+      only: { description: "اسم تقرير واحد (مثل doom_branch_activity) أو all", default: "doom_branch_activity" }
+concurrency: { group: juleb-reports-doom, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      # تبديل: المستخدم 2 = الأول (أولوية)، والمستخدم 1 = الاحتياطي
+      JULEB_REPORT_USER: ${{ secrets.DOOM_JULEB_REPORT_USER2 }}
+      JULEB_REPORT_PASS: ${{ secrets.DOOM_JULEB_REPORT_PASS2 }}
+      JULEB_REPORT_USER2: ${{ secrets.DOOM_JULEB_REPORT_USER }}
+      JULEB_REPORT_PASS2: ${{ secrets.DOOM_JULEB_REPORT_PASS }}
+      JULEB_ORIGIN: ${{ secrets.JULEB_URL_DOOM }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      PUBLISH: ${{ inputs.publish }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          for k in PERSONAL_RO_TOKEN PUSH_TOKEN C3PI_DATA_TOKEN JULEB_REPORT_PASS JULEB_REPORT_PASS2; do echo "::add-mask::${!k}"; done
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo "PAUSED"; exit 0;; esac
+          REPO=$(python3 - <<'PY'
+          import os,re
+          for r in re.split(r"[,\s]+", os.environ["PERSONAL_REPOS"]):
+              if r.endswith("/juleb-daily-report"): print(r); break
+          PY
+          )
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && pip install -q requests openpyxl
+          FDOOM='[["pos_order.date_order", ">=", "{FROM}"], ["pos_order.date_order", "<=", "{TO}"], ["pos_order.company_id", "in", [1, 8, 9, 10]]]'
+          run_report() { # name id extra...
+            local name=$1; shift
+            if [ "$ONLY" != "all" ] && [ "$ONLY" != "$name" ]; then return 0; fi
+            echo "report $name"; set +e; env "$@" OUT_NAME=$name python juleb_reporting_client.py > ../r_$name.out 2>&1; echo "  exit=$?"; tail -n 2 ../r_$name.out | sed -E 's#https?://[^ ]+#<url>#g' | cut -c1-160; set -e
+          }
+          run_report doom_pos_audit_mtd REPORT_ID=6568dab1b900c09297d98768 START=MONTH END=YESTERDAY ROW_FILTER=audit "FILTERS_JSON=$FDOOM" 'ADDITIONAL_JSON=[{"accessor": "pos_order_line.cost_price", "title": "Cost Price"}]'
+          run_report doom_branch_activity REPORT_ID=635e8c8c8124752209c00387 START=MONTH END=YESTERDAY 'FILTERS_JSON=[["date", ">=", "{FROM}"], ["date", "<=", "{TO}"], ["company_id", "in", [1, 8, 9, 10]]]'
+          run_report doom_pharmacist_commission_mtd REPORT_ID=657e9b5bb03a990759f3c905 START=MONTH END=YESTERDAY "FILTERS_JSON=$FDOOM"
+          run_report doom_product_commission_list REPORT_ID=63ff01a38d7b03210d8015f2 FILTERS_JSON=NONE 'ADDITIONAL_JSON=[{"accessor":"product.pharmacist_commission","title":"Pharmacist Commission"},{"accessor":"product.barcode","title":"Barcode"}]'
+          run_report doom_sales_by_category_mtd REPORT_ID=658db9a463d467d143d2109d START=MONTH END=YESTERDAY "FILTERS_JSON=$FDOOM"
+          cd ..
+          mkdir -p out && for f in jdr/data/juleb_reports/doom_*.json; do [ -f "$f" ] && cp "$f" out/; done
+          ls out | sed 's/^/produced: /'
+          if [ "$PUBLISH" = "1" ]; then
+            HD="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+            git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+            mkdir -p dd/data/juleb_reports && cp out/*.json dd/data/juleb_reports/ 2>/dev/null || true
+            cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add data/juleb_reports && (git diff --cached --quiet && echo "no change" || git commit -q -m "juleb reports doom")
+            for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1 && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done
+            echo published
+          else
+            H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+            git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+            mkdir -p cu/office/doom/shadow/juleb_reports && cp out/*.json cu/office/doom/shadow/juleb_reports/ 2>/dev/null || true
+            cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add office/doom/shadow && (git diff --cached --quiet || git commit -q -m "shadow juleb reports")
+            git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+            echo shadow
+          fi

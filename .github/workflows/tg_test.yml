@@ -1,0 +1,20 @@
+# رسالة تجربة من بوت المكتب (يدوي). لو الأسرار ناقصة بيطلع بصمت.
+name: tg-test
+on: { workflow_dispatch: { inputs: { channel: { description: "office | doom | staff", default: "office" } } } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_TOKEN_DOOM: ${{ secrets.TELEGRAM_TOKEN_DOOM }}
+      TELEGRAM_CHAT_ID_DOOM: ${{ secrets.TELEGRAM_CHAT_ID_DOOM }}
+      TELEGRAM_CHAT_ID_STAFF: ${{ secrets.TELEGRAM_CHAT_ID_STAFF }}
+    steps:
+      - run: |
+          pip install -q requests
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 rm/tools/notify/tg_send.py --channel "${{ inputs.channel }}" --text "✅ تجربة تنبيه من بوت المكتب (3pi)"

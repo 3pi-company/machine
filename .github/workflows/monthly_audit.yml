@@ -11,6 +11,8 @@ jobs:
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       AUDIT_FORBIDDEN_TERMS: ${{ secrets.AUDIT_FORBIDDEN_TERMS }}
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       WORK_DIR: ${{ github.workspace }}/w
       OUT_DIR: ${{ github.workspace }}/out
     steps:
@@ -22,6 +24,7 @@ jobs:
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           python3 rm/tools/audit/monthly_audit.py 2>&1 | tail -5
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          F=$(python3 -c "import json;d=json.load(open('out/audit.json'));print(d['fail'],d['warn'])"); python3 rm/tools/notify/tg_send.py --channel office --text "مراجعة شهرية: FAIL/WARN = $F (التفاصيل في ريبو customers/office/audits)" || true
           M=$(date -u +%Y-%m); mkdir -p cu/office/audits && cp out/audit_detail.md cu/office/audits/$M.md && cp out/audit.json cu/office/audits/latest.json
           cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add office/audits && (git diff --cached --quiet || git commit -q -m "monthly audit $M")

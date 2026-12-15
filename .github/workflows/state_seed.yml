@@ -28,5 +28,5 @@ jobs:
           for f in pos_store.json vera_pos_store.json batch_expiry_doom.json batch_expiry_vera.json; do cp jdr/data/rest_store/$f dd/state/rest_store/ && ls -l dd/state/rest_store/$f | awk '{print "copied", $9, $5}'; done
           cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add state && (git diff --cached --quiet && echo "no change" || git commit -q -m "state seed from personal (rest_store)")
-          for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1 && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done
+          for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done
           echo seeded

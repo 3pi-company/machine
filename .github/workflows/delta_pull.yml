@@ -37,4 +37,4 @@ jobs:
           git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           mkdir -p dd/data/delta && cp out/catalog.json dd/data/delta/ && cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add data/delta && (git diff --cached --quiet && echo nochange || git commit -q -m "delta catalog")
-          for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1 && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done; echo published
+          for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done; echo published

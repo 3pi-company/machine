@@ -51,25 +51,10 @@ jobs:
           for p in $LIST; do
             python3 rm/tools/hidden/run_page.py "$PWD/jdr" "pages/$p" "$PWD/out/${p%.py}.json" 2>>out/err.log | tail -1 | tee -a out/status.tsv | sed -E 's/[0-9]{4,}//g' | cut -c1-150
           done
-          python3 - <<'PY'
-          import json,glob,os
-          idx=[]
-          for f in sorted(glob.glob("out/*.json")):
-              d=json.load(open(f)); idx.append({"id":os.path.basename(f)[:-5],"title":d.get("title",""),"status":d["status"],"error":d["error"][:160],"blocks":len(d["blocks"]),"seconds":d["seconds"],"at":d["generated_at"]})
-          json.dump({"pages":idx},open("out/index.json","w"),ensure_ascii=False)
-          print("pages",len(idx),"ok",sum(1 for i in idx if i["status"]=="ok"),"stopped",sum(1 for i in idx if i["status"]=="stopped"),"error",sum(1 for i in idx if i["status"]=="error"))
-          PY
+          python3 rm/tools/hidden/make_index.py out
           if [ "$PUBLISH" = "1" ]; then
             mkdir -p dd/data/hidden && cp out/*.json dd/data/hidden/
-            python3 - <<'PY'
-            import json,glob,os
-            idx=[]
-            for f in sorted(glob.glob("dd/data/hidden/*.json")):
-                if f.endswith("index.json"): continue
-                d=json.load(open(f)); idx.append({"id":os.path.basename(f)[:-5],"title":d.get("title",""),"status":d["status"],"error":d["error"][:160],"blocks":len(d["blocks"]),"seconds":d["seconds"],"at":d["generated_at"]})
-            json.dump({"pages":idx},open("dd/data/hidden/index.json","w"),ensure_ascii=False)
-            print("index pages",len(idx))
-            PY
+            python3 rm/tools/hidden/make_index.py dd/data/hidden
             cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
             git add data/hidden && (git diff --cached --quiet && echo nochange || git commit -q -m "hidden board pages")
             for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

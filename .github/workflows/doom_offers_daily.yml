@@ -20,8 +20,8 @@ jobs:
       JULEB_DB: ${{ secrets.JULEB_DB_DOOM }}
       JULEB_USER: ${{ secrets.JULEB_USER_DOOM }}
       JULEB_PASS: ${{ secrets.JULEB_PASS_DOOM }}
-      JULEB_USER2: ${{ secrets.JULEB_USER2_DOOM }}
-      JULEB_PASS2: ${{ secrets.JULEB_PASS2_DOOM }}
+      JULEB_USER2: ${{ secrets.JULEB_USER2_DOOM || secrets.DOOM_JULEB_REPORT_USER2 }}
+      JULEB_PASS2: ${{ secrets.JULEB_PASS2_DOOM || secrets.DOOM_JULEB_REPORT_PASS2 }}
       PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
       MODE: report
       SINCE_DAYS: ${{ inputs.backfill }}

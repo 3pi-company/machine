@@ -1,0 +1,57 @@
+# تقرير مستلمات الموردين لفيرا (طلب واحد، نفس قواعد نسختهم: طلب/يوم وقاطع بعد الفشل). ظل فقط في customers.
+name: juleb-reports-vera
+on:
+  workflow_dispatch:
+    inputs:
+      force: { description: "1 = تجاهل الفاصل", default: "0" }
+concurrency: { group: juleb-reports-vera, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      MODE: run
+      BRAND: vera
+      JULEB_ORIGIN: https://phvera.juleb.com
+      REPORT_ID: 6a997978c252d74ed72dad59
+      OUT_NAME: vera_vendor_receipts_details
+      DAYS: '365'
+      WAIT_S: '300'
+      FILTERS_JSON: '[["stock_picking.date_done",">=","{FROM}"],["stock_picking.date_done","<=","{TO}"],["stock_picking.company_id","in",[1,2]]]'
+      ADDITIONAL_JSON: '[]'
+      VERA_DB: ${{ secrets.VERA_DB }}
+      VERA_REPORT_USER: ${{ secrets.VERA_REPORT_USER }}
+      VERA_REPORT_PASS: ${{ secrets.VERA_REPORT_PASS }}
+      VERA_REPORT_USER2: ${{ secrets.VERA_REPORT_USER2 }}
+      VERA_REPORT_PASS2: ${{ secrets.VERA_REPORT_PASS2 }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          for k in PERSONAL_RO_TOKEN PUSH_TOKEN VERA_REPORT_PASS VERA_REPORT_PASS2; do echo "::add-mask::${!k}"; done
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo PAUSED; exit 0;; esac
+          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && pip install -q requests openpyxl
+          rm -f data/juleb_reports/vera_vendor_receipts_details.json data/juleb_api/reporting_client_result.json
+          set +e; python juleb_reporting_client.py > ../v.out 2>&1; echo "exit=$?"; set -e
+          python3 - <<'PY'
+          import json
+          try: r=json.load(open("data/juleb_api/reporting_client_result.json"))
+          except Exception: r={}
+          g=r.get("generate") or {}
+          print("brand",r.get("brand"),"login",[v for k,v in r.items() if k.startswith("login_http")],"status",g.get("status"),"records",g.get("records"),"saved",g.get("saved"),"errors",bool(g.get("errors")))
+          PY
+          cd ..
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          mkdir -p cu/office/vera/shadow && cp jdr/data/juleb_reports/vera_vendor_receipts_details.json cu/office/vera/shadow/ 2>/dev/null || echo "no file"
+          cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/vera && (git diff --cached --quiet || git commit -q -m "shadow vera vendor receipts")
+          git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

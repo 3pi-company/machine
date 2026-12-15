@@ -25,4 +25,11 @@ jobs:
               print("form method",f.get("method"),"action-path",urlparse(f.get("action") or "").path)
               for i in f.find_all(["input","select"]): print("  ",i.get("type"),i.get("name"), "(hidden)" if i.get("type")=="hidden" else "")
           print("scripts",len(b.find_all("script")),"spa-hint","__NEXT_DATA__" in r.text or "ng-app" in r.text or "id=\"root\"" in r.text)
+          import json
+          for sc in b.find_all("script",src=True):
+              su=requests.compat.urljoin(u,sc["src"]); js=s.get(su,timeout=60).text
+              print("js",urlparse(su).path,len(js))
+              ps=sorted(set(re.findall(r'["\'`](/?(?:api|v1|auth|login|oauth|products?|items?|stock|catalog|search)[A-Za-z0-9_/\-\.{}$]*)["\'`]',js)))[:80]
+              print("paths",ps)
+              print("hosts",sorted(set(urlparse(x).netloc.replace(urlparse(u).netloc,"<same>") for x in re.findall(r'https?://[A-Za-z0-9\.\-]+[^"\'`\s]*',js)))[:15])
           PY

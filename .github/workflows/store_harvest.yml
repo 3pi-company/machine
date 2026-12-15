@@ -1,0 +1,52 @@
+# حصاد متاجر عامة بالتوازي (قراءة فقط، بإذن المسؤول 2026-12-15). لا يكرر المتاجر المحصودة سابقًا (done_norm.txt). النتائج في ريبو reference-master الخاص (harvest/out/<domain>/). السجل: أعداد فقط.
+name: store-harvest
+on:
+  workflow_dispatch:
+    inputs:
+      stores: { description: "نطاقات مفصولة بفواصل", default: "" }
+      mode: { description: "detect | pilot | full", default: "pilot" }
+      limit: { description: "حد الأصناف للتجربة", default: "150" }
+permissions: { contents: read }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { stores: "${{ steps.p.outputs.stores }}" }
+    env: { PUSH_TOKEN: "${{ secrets.PUSH_TOKEN }}", STORES: "${{ inputs.stores }}" }
+    steps:
+      - id: p
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os,re,json
+          done=set(open("rm/harvest/done_norm.txt").read().split())
+          out=[]
+          for d in [x.strip().lower() for x in os.environ["STORES"].split(",") if x.strip()]:
+              n=re.sub(r"[^a-z0-9]","",d)
+              if n in done or any(n.startswith(x) or x.startswith(n) for x in done if len(x)>8): print("skip (already harvested):",d,file=__import__("sys").stderr); continue
+              out.append(d)
+          print("stores="+json.dumps(out))
+          PY
+  harvest:
+    needs: plan
+    if: needs.plan.outputs.stores != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: { store: "${{ fromJSON(needs.plan.outputs.stores) }}" }
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - run: |
+          set -e
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 rm/tools/harvest/harvest_store.py "${{ matrix.store }}" out "${{ inputs.mode }}" "${{ inputs.limit }}" | tail -2
+          if [ "${{ inputs.mode }}" != "detect" ]; then
+            D="rm/harvest/out/${{ matrix.store }}/$(date -u +%F)-${{ inputs.mode }}"; mkdir -p "$D"; gzip -f out/facts.csv; cp out/* "$D/"
+            cd rm && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add harvest/out && (git diff --cached --quiet || git commit -q -m "harvest ${{ matrix.store }} ${{ inputs.mode }}")
+            for i in 1 2 3 4 5; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; sleep $((RANDOM%5+1)); done
+          fi

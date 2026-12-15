@@ -6,7 +6,7 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | clients | worker | worker_status | demo (الـWorker والـdemo لا يدخلان في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | clients | worker | worker_status | demo | hidden (الـWorker والـdemo لا يدخلان في all)", default: "all" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -70,6 +70,17 @@ jobs:
           python3 tools/deploy_clients.py setup 2>&1 | grep -viE "token|bearer" | tail -8
           cd clients_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-clients --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
           cd .. && python3 tools/deploy_clients.py domain 2>&1 | grep -viE "token|bearer" | tail -14
+      - name: Hidden (البورد الخفي 3pi-hidden - مقفول لحد ما باسورد HIDDEN_BOARD_PASSWORD يتضاف)
+        if: ${{ inputs.target == 'hidden' }}
+        working-directory: rm
+        env:
+          OWNER_BOARD_GH_TOKEN: ${{ secrets.OWNER_BOARD_GH_TOKEN }}
+          OWNER_BOARD_KEY: ${{ secrets.OWNER_BOARD_KEY }}
+          HIDDEN_BOARD_PASSWORD: ${{ secrets.HIDDEN_BOARD_PASSWORD }}
+        run: |
+          set -o pipefail
+          python3 tools/deploy_hidden.py 2>&1 | grep -viE "token|bearer" | tail -12
+          cd hidden_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-hidden --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
       - name: Demo (البورد التجريبي - بيانات وهمية فقط، بدون أي بيانات عميل)
         if: ${{ inputs.target == 'demo' }}
         working-directory: rm

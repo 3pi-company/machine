@@ -26,7 +26,7 @@ jobs:
               if r.status_code in (404,405): continue
               try: j=r.json()
               except Exception: print("nonjson"); break
-              print("login shape",json.dumps(shape(j),ensure_ascii=False)[:500])
+              print("login shape",json.dumps(shape(j),ensure_ascii=False)[:300]); print("details",json.dumps(j.get("details"),ensure_ascii=False)[:600] if r.status_code==400 else "")
               base=b
               def find(x):
                   if isinstance(x,dict):

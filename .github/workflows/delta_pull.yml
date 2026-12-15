@@ -1,0 +1,40 @@
+# سحب كتالوج دلتا (قراءة فقط): الباركود والمتوفر والسعر. السجل أرقام فقط؛ البيانات في doom-data الخاص.
+name: delta-pull
+on: { workflow_dispatch: {} }
+concurrency: { group: delta-pull, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      U: ${{ secrets.DELTA_PORTAL_USER }}
+      P: ${{ secrets.DELTA_PORTAL_PASS }}
+      URL: ${{ vars.DELTA_PORTAL_URL || secrets.DELTA_PORTAL_URL }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+    steps:
+      - run: |
+          pip install -q requests
+          python3 - <<'PY'
+          import os,requests,json,time,datetime
+          u=os.environ["URL"].rstrip("/")+"/api"; s=requests.Session(); s.headers["User-Agent"]="Mozilla/5.0"
+          r=s.post(u+"/auth/login",json={"login":os.environ["U"],"password":os.environ["P"]},timeout=30); assert r.status_code==200,r.status_code
+          items=[];cur=None;pages=0
+          while pages<200:
+              q={"limit":60}
+              if cur: q["cursor"]=cur
+              r=s.get(u+"/catalog/products",params=q,timeout=60); assert r.status_code==200,r.status_code
+              j=r.json(); its=j.get("items",[]); items+=its; pages+=1
+              if not j.get("hasMore") or not j.get("next") or not its: break
+              cur=j["next"]; time.sleep(0.6)
+          ids=len({i["id"] for i in items})
+          print("pages",pages,"items",len(items),"unique",ids,"with_barcode",sum(1 for i in items if i.get("barcode")),"in_stock",sum(1 for i in items if (i.get("stock_qty") or 0)>0),"on_offer",sum(1 for i in items if i.get("on_offer")))
+          os.makedirs("out",exist_ok=True)
+          rows=[{k:i.get(k) for k in ["delta_code","barcode","name_ar","name_en","size_label","order_unit","units_per_carton","min_qty","status","stock_qty","price","list_price","public_price","vat_rate","on_offer","offer_ends","category","brand","division_id"]} for i in {i["id"]:i for i in items}.values()]
+          json.dump({"at":datetime.datetime.utcnow().isoformat()+"Z","n":len(rows),"items":rows},open("out/catalog.json","w"),ensure_ascii=False)
+          PY
+          HD="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          mkdir -p dd/data/delta && cp out/catalog.json dd/data/delta/ && cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add data/delta && (git diff --cached --quiet && echo nochange || git commit -q -m "delta catalog")
+          for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1 && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done; echo published

@@ -1,0 +1,28 @@
+# مراجعة شهرية (قرار المسؤول 2026-12-15): (1) لا تسريب بين العملاء. (2) لا هوية ولا أسرار منشورة (خصوصًا الريبوهات العامة). قراءة فقط.
+# السجل العام: أعداد فقط. التقرير بمسارات الملفات في customers/office/audits/ (خاص). الأسماء المطلوب إخفاؤها في السر AUDIT_FORBIDDEN_TERMS (اختياري).
+name: monthly-audit
+on: { workflow_dispatch: {} }
+concurrency: { group: monthly-audit, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      AUDIT_FORBIDDEN_TERMS: ${{ secrets.AUDIT_FORBIDDEN_TERMS }}
+      WORK_DIR: ${{ github.workspace }}/w
+      OUT_DIR: ${{ github.workspace }}/out
+    steps:
+      - run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"
+          IFS=',' read -ra T <<< "$AUDIT_FORBIDDEN_TERMS"; for t in "${T[@]}"; do [ -n "$t" ] && echo "::add-mask::$t"; done
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 rm/tools/audit/monthly_audit.py 2>&1 | tail -5
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          M=$(date -u +%Y-%m); mkdir -p cu/office/audits && cp out/audit_detail.md cu/office/audits/$M.md && cp out/audit.json cu/office/audits/latest.json
+          cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/audits && (git diff --cached --quiet || git commit -q -m "monthly audit $M")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

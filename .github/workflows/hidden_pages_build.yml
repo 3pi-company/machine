@@ -23,6 +23,10 @@ jobs:
       JULEB_PASS: ${{ secrets.JULEB_PASS_DOOM }}
       JULEB_USER2: ${{ secrets.JULEB_USER2_DOOM || secrets.DOOM_JULEB_REPORT_USER2 }}
       JULEB_PASS2: ${{ secrets.JULEB_PASS2_DOOM || secrets.DOOM_JULEB_REPORT_PASS2 }}
+      JULEB_URL_DOOM: ${{ secrets.JULEB_URL_DOOM }}
+      JULEB_DB_DOOM: ${{ secrets.JULEB_DB_DOOM }}
+      JULEB_USER_DOOM: ${{ secrets.JULEB_USER_DOOM }}
+      JULEB_PASS_DOOM: ${{ secrets.JULEB_PASS_DOOM }}
       PAGES: ${{ inputs.pages }}
       PUBLISH: ${{ inputs.publish }}
       PAGE_TIMEOUT: "420"

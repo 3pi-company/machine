@@ -6,7 +6,7 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | clients | worker | worker_status | demo | hidden (الـWorker والـdemo لا يدخلان في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | clients | worker | worker_status | demo | hidden | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -76,11 +76,27 @@ jobs:
         env:
           OWNER_BOARD_GH_TOKEN: ${{ secrets.OWNER_BOARD_GH_TOKEN }}
           OWNER_BOARD_KEY: ${{ secrets.OWNER_BOARD_KEY }}
-          HIDDEN_BOARD_PASSWORD: ${{ secrets.HIDDEN_BOARD_PASSWORD }}
+          PW_VALUE: ${{ secrets.HIDDEN_BOARD_PASSWORD }}
         run: |
           set -o pipefail
           python3 tools/deploy_hidden.py 2>&1 | grep -viE "token|bearer" | tail -12
           cd hidden_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-hidden --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
+      - name: Shifty board (بورد شيفتي 3pi-shifty-board - مقفول لحد ما SHIFTY_BOARD_PASSWORD يتضاف)
+        if: ${{ inputs.target == 'shiftyboard' }}
+        working-directory: rm
+        env:
+          OWNER_BOARD_GH_TOKEN: ${{ secrets.OWNER_BOARD_GH_TOKEN }}
+          OWNER_BOARD_KEY: ${{ secrets.OWNER_BOARD_KEY }}
+          PW_VALUE: ${{ secrets.SHIFTY_BOARD_PASSWORD }}
+          PROJECT: 3pi-shifty-board
+          DATA_DIR: shifty
+        run: |
+          set -o pipefail
+          rm -rf /tmp/sb && cp -r hidden_cf /tmp/sb
+          sed -i 's/البورد الخفي · تقارير ستريم لايت/بورد شيفتي · الحضور والمبيعات والحوافز/; s/البورد الخفي/بورد شيفتي/g' /tmp/sb/public/index.html /tmp/sb/public/login.html
+          sed -i 's/اختر تقريرًا من القايمة/اختر صفحة من القايمة/' /tmp/sb/public/index.html
+          python3 tools/deploy_hidden.py 2>&1 | grep -viE "token|bearer" | tail -12
+          cd /tmp/sb && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-shifty-board --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
       - name: Demo (البورد التجريبي - بيانات وهمية فقط، بدون أي بيانات عميل)
         if: ${{ inputs.target == 'demo' }}
         working-directory: rm

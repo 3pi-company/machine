@@ -1,0 +1,35 @@
+# مبيعات الصيادلة جوليب ← شيفتي (نقل من الحساب الشخصي، lift-and-shift). **كتابة على قاعدة شيفتي**: مقفولة إلا لو المتغير SHIFTY_WRITE_ENABLED=true.
+# تحتاج: HS_PORTAL_PASS (= باسورد بوابة هنجر لدوم) لفك مفتاح الربط. بعد قطع النسخة الشخصية يشغّلها الـWorker كل ساعة (الدقيقة 17).
+name: shifty-sales-push
+on: { workflow_dispatch: {} }
+concurrency: { group: shifty-sales, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      WRITE: ${{ vars.SHIFTY_WRITE_ENABLED }}
+      JULEB_URL: ${{ secrets.JULEB_URL_DOOM }}
+      JULEB_DB: ${{ secrets.JULEB_DB_DOOM }}
+      JULEB_USER: ${{ secrets.JULEB_USER_DOOM }}
+      JULEB_PASS: ${{ secrets.JULEB_PASS_DOOM }}
+      HS_PORTAL_PASS: ${{ secrets.DOOM_HS_PORTAL_PASS }}
+      DOOM_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      TARGETS_GH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          for k in PERSONAL_RO_TOKEN JULEB_PASS HS_PORTAL_PASS DOOM_DATA_TOKEN TARGETS_GH_TOKEN; do echo "::add-mask::${!k}"; done
+          [ "$WRITE" = "true" ] || { echo "مقفول: SHIFTY_WRITE_ENABLED غير مفعّل"; exit 0; }
+          [ -n "$HS_PORTAL_PASS" ] || { echo "ناقص DOOM_HS_PORTAL_PASS"; exit 0; }
+          case ",${PLATFORM_PAUSE// /}," in *,all,*) echo PAUSED; exit 0;; esac
+          pip install -q requests cryptography pytz
+          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && python shifty_sales_push.py 2>&1 | sed -E 's/[0-9]{5,}//g' | tail -5

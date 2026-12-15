@@ -1,0 +1,31 @@
+# بورد شيفتي: قراءة دوال الإدارة في شيفتي (قراءة فقط) ← صفحات JSON في doom-data/data/shifty/. لو أسرار الدخول ناقصة بيكتب صفحة «بانتظار» بس.
+name: shifty-board-build
+on: { workflow_dispatch: {} }
+concurrency: { group: shifty-board, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      SHIFTY_ADMIN_USER: ${{ secrets.SHIFTY_ADMIN_USER }}
+      SHIFTY_ADMIN_PASS: ${{ secrets.SHIFTY_ADMIN_PASS }}
+      SHIFTY_ANON_KEY: ${{ secrets.SHIFTY_ANON_KEY }}
+      OUT_DIR: ${{ github.workspace }}/out
+    steps:
+      - run: |
+          set -e
+          pip install -q requests
+          for k in PUSH_TOKEN C3PI_DATA_TOKEN SHIFTY_ADMIN_PASS SHIFTY_ANON_KEY; do echo "::add-mask::${!k}"; done
+          HP="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 rm/tools/shifty/build_board.py
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          rm -rf dd/data/shifty && mkdir -p dd/data/shifty && cp out/*.json dd/data/shifty/
+          cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add data/shifty && (git diff --cached --quiet && echo nochange || git commit -q -m "shifty board pages")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done
+          echo published

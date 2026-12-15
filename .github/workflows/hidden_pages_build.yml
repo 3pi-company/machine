@@ -1,0 +1,64 @@
+# البورد الخفي: تشغيل صفحات ستريم لايت الأصلية بلا رأس (مسجّل واجهة) ← JSON لكل صفحة في doom-data/data/hidden/. قراءة فقط (جوليب JSON-RPC + لقطات doom-data).
+# السجل العام: حالة الصفحات وأعدادها فقط. المدخل pages: all أو قايمة أسماء ملفات مفصولة بفواصل.
+name: hidden-pages-build
+on:
+  workflow_dispatch:
+    inputs:
+      pages: { description: "all أو أسماء ملفات (مثل 53_Item_Net_Profit.py,62_Platform_Health.py)", default: "all" }
+      publish: { description: "1 = انشر في doom-data", default: "1" }
+concurrency: { group: hidden-pages, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      JULEB_URL: ${{ secrets.JULEB_URL_DOOM }}
+      JULEB_DB: ${{ secrets.JULEB_DB_DOOM }}
+      JULEB_USER: ${{ secrets.JULEB_USER_DOOM }}
+      JULEB_PASS: ${{ secrets.JULEB_PASS_DOOM }}
+      JULEB_USER2: ${{ secrets.JULEB_USER2_DOOM || secrets.DOOM_JULEB_REPORT_USER2 }}
+      JULEB_PASS2: ${{ secrets.JULEB_PASS2_DOOM || secrets.DOOM_JULEB_REPORT_PASS2 }}
+      PAGES: ${{ inputs.pages }}
+      PUBLISH: ${{ inputs.publish }}
+      PAGE_TIMEOUT: "420"
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          for k in PERSONAL_RO_TOKEN PUSH_TOKEN C3PI_DATA_TOKEN JULEB_PASS JULEB_PASS2; do echo "::add-mask::${!k}"; done
+          pip install -q pandas numpy plotly pytz requests openpyxl
+          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
+          git clone -q --depth 1 --branch claude/assortment-webhook-discovery-a4mxc6 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cp -r dd/data/* jdr/data/ 2>/dev/null || true
+          HP="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          mkdir -p out cu_excl && cp cu/office/doom/excluded_delivery_products.json jdr/data/excluded_delivery_products.json 2>/dev/null || true
+          if [ "$PAGES" = "all" ]; then LIST=$(cd jdr/pages && ls *.py); else LIST=$(echo "$PAGES" | tr ',' ' '); fi
+          : > out/status.tsv
+          for p in $LIST; do
+            python3 rm/tools/hidden/run_page.py "$PWD/jdr" "pages/$p" "$PWD/out/${p%.py}.json" 2>>out/err.log | tail -1 | tee -a out/status.tsv | sed -E 's/[0-9]{4,}//g' | cut -c1-150
+          done
+          python3 - <<'PY'
+          import json,glob,os
+          idx=[]
+          for f in sorted(glob.glob("out/*.json")):
+              d=json.load(open(f)); idx.append({"id":os.path.basename(f)[:-5],"title":d.get("title",""),"status":d["status"],"error":d["error"][:160],"blocks":len(d["blocks"]),"seconds":d["seconds"],"at":d["generated_at"]})
+          json.dump({"pages":idx},open("out/index.json","w"),ensure_ascii=False)
+          print("pages",len(idx),"ok",sum(1 for i in idx if i["status"]=="ok"),"stopped",sum(1 for i in idx if i["status"]=="stopped"),"error",sum(1 for i in idx if i["status"]=="error"))
+          PY
+          if [ "$PUBLISH" = "1" ]; then
+            mkdir -p dd/data/hidden && cp out/*.json dd/data/hidden/
+            cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add data/hidden && (git diff --cached --quiet && echo nochange || git commit -q -m "hidden board pages")
+            for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done
+            echo published
+          fi

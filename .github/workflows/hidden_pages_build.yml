@@ -51,6 +51,14 @@ jobs:
           for p in $LIST; do
             python3 rm/tools/hidden/run_page.py "$PWD/jdr" "pages/$p" "$PWD/out/${p%.py}.json" 2>>out/err.log | tail -1 | tee -a out/status.tsv | sed -E 's/[0-9]{4,}//g' | cut -c1-150
           done
+          # داشبورد دوم التجريبي (doom_trial_report): صفحاته + الصفحة الرئيسية، ids بمقدمة dt_
+          if [ "$PAGES" = "all" ]; then
+            for p in $(cd jdr/doom_trial_report/pages && ls *.py); do
+              SUBDIR=doom_trial_report python3 rm/tools/hidden/run_page.py "$PWD/jdr" "pages/$p" "$PWD/out/dt_${p%.py}.json" 2>>out/err.log | tail -1 | tee -a out/status.tsv | sed -E 's/[0-9]{4,}//g' | cut -c1-150
+            done
+            SUBDIR=doom_trial_report python3 rm/tools/hidden/run_page.py "$PWD/jdr" "app.py" "$PWD/out/dt_00_home.json" 2>>out/err.log | tail -1 | sed -E 's/[0-9]{4,}//g' | cut -c1-150
+            python3 rm/tools/hidden/run_page.py "$PWD/jdr" "app.py" "$PWD/out/00_home_streamlit.json" 2>>out/err.log | tail -1 | sed -E 's/[0-9]{4,}//g' | cut -c1-150
+          fi
           python3 rm/tools/hidden/make_index.py out
           if [ "$PUBLISH" = "1" ]; then
             mkdir -p dd/data/hidden && cp out/*.json dd/data/hidden/

@@ -1,0 +1,18 @@
+# اكتشاف متاجر جديدة قابلة للحصاد (يستثني المحصود). يكتب القايمة في reference-master/harvest/candidates.json (خاص). قراءة فقط.
+name: store-discover
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: { PUSH_TOKEN: "${{ secrets.PUSH_TOKEN }}", SERPER_API_KEY: "${{ secrets.SERPER_API_KEY }}" }
+    steps:
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 rm/tools/harvest/discover.py out | tail -2
+          cp out/candidates.json rm/harvest/candidates.json
+          cd rm && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add harvest/candidates.json && (git diff --cached --quiet || git commit -q -m "harvest candidates")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

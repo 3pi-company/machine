@@ -6,7 +6,7 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | clients | worker | worker_status (الـWorker لا يدخل في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | clients | worker | worker_status | demo (الـWorker والـdemo لا يدخلان في all)", default: "all" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -70,6 +70,15 @@ jobs:
           python3 tools/deploy_clients.py setup 2>&1 | grep -viE "token|bearer" | tail -8
           cd clients_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-clients --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
           cd .. && python3 tools/deploy_clients.py domain 2>&1 | grep -viE "token|bearer" | tail -14
+      - name: Demo (البورد التجريبي - بيانات وهمية فقط، بدون أي بيانات عميل)
+        if: ${{ inputs.target == 'demo' }}
+        working-directory: rm
+        run: |
+          set -o pipefail
+          rm -rf /tmp/demo && mkdir /tmp/demo && cp board_demo/*.html /tmp/demo/
+          printf '/*\n  X-Robots-Tag: noindex, nofollow\n  Cache-Control: no-store\n' > /tmp/demo/_headers
+          npx --yes wrangler@3.114.17 pages project create 3pi-test-board --production-branch=main 2>&1 | grep -viE "token|bearer" | tail -3 || true
+          npx --yes wrangler@3.114.17 pages deploy /tmp/demo --project-name=3pi-test-board --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
       - name: Worker 3pi-cron (الأسرار الموجودة بتتحفظ، ومسار workers.dev ما بيتلمسش)
         if: ${{ inputs.target == 'worker' }}
         working-directory: rm

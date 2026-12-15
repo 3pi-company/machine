@@ -34,10 +34,11 @@ jobs:
                           if "token" in k.lower() and isinstance(v,str): return v
                           t=find(v)
                           if t: return t
-              tok=find(j); break
+              tok=find(j) or "COOKIE"; print("cookies",sorted(c.name for c in s.cookies)); break
           if tok:
-              s.headers["Authorization"]="Bearer "+tok
-              for p in ["/catalog/divisions","/catalog/products?limit=3","/catalog/products?page=1&pageSize=3","/catalog/notices","/catalog/cart"]:
+              
+              if tok!="COOKIE": s.headers["Authorization"]="Bearer "+tok
+              for p in ["/auth/me","/catalog/divisions","/catalog/brands","/catalog/products?limit=3","/catalog/products?page=1&pageSize=3","/catalog/search?q=a&limit=3","/catalog/notices"]:
                   r=s.get(u+base+p,timeout=30); print("GET",p,r.status_code)
                   try: print("  ",json.dumps(shape(r.json()),ensure_ascii=False)[:700])
                   except Exception: print("   nonjson",len(r.text))

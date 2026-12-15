@@ -32,7 +32,7 @@ jobs:
       - run: |
           set -e
           for k in PERSONAL_RO_TOKEN PUSH_TOKEN C3PI_DATA_TOKEN JULEB_PASS JULEB_PASS2; do echo "::add-mask::${!k}"; done
-          pip install -q pandas numpy plotly pytz requests openpyxl
+          pip install -q pandas numpy plotly pytz requests openpyxl xlsxwriter jinja2 matplotlib scipy
           REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
           git clone -q --depth 1 --branch claude/assortment-webhook-discovery-a4mxc6 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
           H="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"

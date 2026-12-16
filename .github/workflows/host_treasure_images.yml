@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 120
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
       CF_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -24,21 +25,20 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
           python3 - <<'PY'
-          import csv, os, subprocess, collections
+          import csv, os, urllib.request, urllib.error
           rows = list(csv.DictReader(open("customers/" + os.environ["IN"], encoding="utf-8")))
-          by = collections.defaultdict(list)
-          for r in rows: by[r["repo"]].append(r)
-          H = "Authorization: Basic " + __import__("base64").b64encode(("x-access-token:" + os.environ["PUSH_TOKEN"]).encode()).decode()
-          out = []
-          for repo, L in by.items():
-              d = "trs/" + repo
-              subprocess.run(["git", "-c", "http.extraHeader=" + H, "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout", f"https://github.com/3pi-company/{repo}.git", d], check=True, capture_output=True)
-              subprocess.run(["git", "-C", d, "sparse-checkout", "init", "--no-cone"], check=True, capture_output=True)
-              open(f"{d}/.git/info/sparse-checkout", "w").write("\n".join("/img/" + r["file"] for r in L) + "\n")
-              subprocess.run(["git", "-c", "http.extraHeader=" + H, "-C", d, "checkout", "-q"], check=True, capture_output=True)
-              for r in L: out.append((r["barcode"], f"file:trs/{repo}/img/{r['file']}@{r['store']}"))
+          toks = [t for t in (os.environ.get("C3PI_DATA_TOKEN"), os.environ.get("PUSH_TOKEN")) if t]
+          os.makedirs("trs", exist_ok=True); out = []; miss = 0
+          for r in rows:
+              got = None
+              for t in toks:
+                  rq = urllib.request.Request(f"https://api.github.com/repos/3pi-company/{r['repo']}/contents/img/{r['file']}", headers={"Authorization": "Bearer " + t, "Accept": "application/vnd.github.raw", "User-Agent": "3pi"})
+                  try: got = urllib.request.urlopen(rq, timeout=60).read(); break
+                  except Exception: continue
+              if not got: miss += 1; continue
+              p = f"trs/{r['barcode']}.jpg"; open(p, "wb").write(got); out.append((r["barcode"], f"file:{p}@{r['store']}"))
           csv.writer(open("cand.csv", "w", newline="", encoding="utf-8")).writerows([("barcode", "urls")] + out)
-          print("prepared", len(out))
+          print("prepared", len(out), "missing", miss)
           PY
           python3 reference-master/tools/harvest/host_images.py cand.csv "customers/$OUTP"
           cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com

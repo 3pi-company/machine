@@ -36,8 +36,15 @@ def build(store, master, client, health):
     """بيرجّع {مسار نسبي: محتوى} تحت data/store/."""
     files = defaultdict(list)
     month_of, first_seen = {}, {}
+    # فواتير مكررة (2026-12-16، شكوى الرشيدي): نفس مرجع نقطة البيع والوقت والإجمالي والجلسة = تكرار مزامنة من الكاشير؛ نُبقي الأقل رقمًا ونستبعد الباقي من الإجماليات ونسجّلها (أرقام فقط).
+    _g = defaultdict(list)
     for o in store.get("orders", {}).values():
-        if o.get("state") == "cancel":
+        if o.get("state") != "cancel" and o.get("pos_reference"):
+            _g[(o.get("pos_reference"), o.get("date_order"), o.get("amount_total"), str(_m2o(o.get("session_id"))))].append(int(o["id"]))
+    dup_ids = {str(i) for ids in _g.values() if len(ids) > 1 for i in sorted(ids)[1:]}
+    files["dup_orders.json"] = [{"id": int(i), "kept": min(ids)} for ids in _g.values() if len(ids) > 1 for i in sorted(ids)[1:]]
+    for o in store.get("orders", {}).values():
+        if o.get("state") == "cancel" or str(o.get("id")) in dup_ids:
             continue
         day, hour = _rday(o.get("date_order"))
         if not day:

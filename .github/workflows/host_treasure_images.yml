@@ -1,0 +1,46 @@
+# استضافة صور من ريبوهات الكنز treasure-img-* (صور نظيفة بحسب الـmanifest) على R2 (img.3pico.com) مع فحص OCR. بإذن المسؤول 2026-12-16. السجل: أعداد فقط.
+name: host-treasure-images
+on:
+  workflow_dispatch:
+    inputs:
+      csv_path: { description: "ملف المرشحين (barcode,repo,file,store) داخل customers", default: "office/customers/C-0002/hungerstation/add_missing_2026-12-16/batch2/treasure_img_candidates.csv" }
+      out_path: { description: "الناتج داخل customers", default: "office/customers/C-0002/hungerstation/add_missing_2026-12-16/batch2/out_images_treasure.csv" }
+permissions: { contents: read }
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      IN: ${{ inputs.csv_path }}
+      OUTP: ${{ inputs.out_path }}
+    steps:
+      - run: |
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara >/dev/null
+          pip install -q boto3 pillow
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          python3 - <<'PY'
+          import csv, os, subprocess, collections
+          rows = list(csv.DictReader(open("customers/" + os.environ["IN"], encoding="utf-8")))
+          by = collections.defaultdict(list)
+          for r in rows: by[r["repo"]].append(r)
+          H = "Authorization: Basic " + __import__("base64").b64encode(("x-access-token:" + os.environ["PUSH_TOKEN"]).encode()).decode()
+          out = []
+          for repo, L in by.items():
+              d = "trs/" + repo
+              subprocess.run(["git", "-c", "http.extraHeader=" + H, "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout", f"https://github.com/3pi-company/{repo}.git", d], check=True, capture_output=True)
+              subprocess.run(["git", "-C", d, "sparse-checkout", "init", "--no-cone"], check=True, capture_output=True)
+              open(f"{d}/.git/info/sparse-checkout", "w").write("\n".join("/img/" + r["file"] for r in L) + "\n")
+              subprocess.run(["git", "-c", "http.extraHeader=" + H, "-C", d, "checkout", "-q"], check=True, capture_output=True)
+              for r in L: out.append((r["barcode"], f"file:trs/{repo}/img/{r['file']}@{r['store']}"))
+          csv.writer(open("cand.csv", "w", newline="", encoding="utf-8")).writerows([("barcode", "urls")] + out)
+          print("prepared", len(out))
+          PY
+          python3 reference-master/tools/harvest/host_images.py cand.csv "customers/$OUTP"
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add "$OUTP" && (git diff --cached --quiet || git commit -q -m "hosted treasure images")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

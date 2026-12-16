@@ -1,0 +1,29 @@
+# استضافة صور مختارة من حصاد المتاجر على R2 مع فحص جودة/علامات مائية (OCR). قراءة فقط من المتاجر، السجل أعداد فقط. بإذن المسؤول 2026-12-16.
+name: host-harvest-images
+on:
+  workflow_dispatch:
+    inputs:
+      csv_path: { description: "مسار ملف المرشحين داخل ريبو customers", default: "office/customers/C-0002/hungerstation/add_missing_2026-12-16/batch2/img_candidates.csv" }
+      out_path: { description: "مسار الناتج داخل customers", default: "office/customers/C-0002/hungerstation/add_missing_2026-12-16/batch2/out_images.csv" }
+permissions: { contents: read }
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      IN: ${{ inputs.csv_path }}
+      OUTP: ${{ inputs.out_path }}
+    steps:
+      - run: |
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara >/dev/null
+          pip install -q boto3 pillow
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          python3 reference-master/tools/harvest/host_images.py "customers/$IN" "customers/$OUTP"
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add "$OUTP" && (git diff --cached --quiet || git commit -q -m "hosted harvest images")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

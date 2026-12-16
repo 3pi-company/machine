@@ -15,6 +15,9 @@ import juleb_web as jw
 
 # تدرّج الحقول: نجرّب الأوسع الأول (تخصيصات جوليب العربية لو موجودة)، ولو JSON-RPC رفض حقل، ننزل للأضيق.
 TIERS = [
+    # أوسع مستوى: + product_gtin (حقل جوليب المخصص المعبّأ فعليًا، منفصل عن barcode) و gtin_ids_name_temp (طلب المسؤول 2026-12-16)
+    ["id", "product_tmpl_id", "barcode", "product_gtin", "default_code", "name", "categ_id", "j_name_ar", "j_brand",
+     "j_brand_ar", "list_price", "standard_price", "active", "sale_ok", "taxes_id", "has_sale_vat"],
     ["id", "product_tmpl_id", "barcode", "default_code", "name", "categ_id", "j_name_ar", "j_brand",
      "j_brand_ar", "list_price", "standard_price", "active", "sale_ok", "taxes_id", "has_sale_vat"],
     ["id", "product_tmpl_id", "barcode", "default_code", "name", "categ_id", "j_name_ar", "j_brand",
@@ -64,6 +67,7 @@ def main():
                     "product_id": p["id"],
                     "code": (p.get("default_code") or "").strip() or None,
                     "barcode": p.get("barcode"),
+                    "product_gtin": p.get("product_gtin"),
                     "name_ar": p.get("j_name_ar"),
                     "name_en": p.get("name"),
                     "category": (cat[1].split(" / ")[-1] if isinstance(cat, list) and len(cat) > 1 else None),

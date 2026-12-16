@@ -1,5 +1,5 @@
 # مزامنة هنجرستيشن لعلي (يدوي فقط، الافتراضي plan بلا كتابة) (C-0001). بشروط حجاج: PUT واحد للفرع بلا retry، Full Bulk مرة الصبح (9-10 رياض)، باقي اليوم فروقات بس كل 30 دقيقة، قراءة الكتالوج كل 24 ساعة.
-# الكتابة مقفولة ما لم يكن المتغير ALI_HS_WRITE_ENABLED=true (وإلا تقرير فقط). السجل العام أعداد فقط.
+# الكتابة مقفولة ما لم يكن المتغير VACCINE_HS_WRITE_ENABLED=true (وإلا تقرير فقط). السجل العام أعداد فقط.
 name: ali-hs-sync
 on:
   workflow_dispatch:
@@ -17,12 +17,12 @@ jobs:
       CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET }}
       CLIENT_C0001_HUNGERSTATION_CHAIN_ID: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CHAIN_ID }}
       CLIENT_C0001_HUNGERSTATION_VENDOR_ID: ${{ secrets.CLIENT_C0001_HUNGERSTATION_VENDOR_ID }}
-      ALI_HS_WRITE_ENABLED: ${{ vars.ALI_HS_WRITE_ENABLED }}
+      VACCINE_HS_WRITE_ENABLED: ${{ vars.VACCINE_HS_WRITE_ENABLED }}
       PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       HS_CLIENT: C0001
-      WRITE_FLAG: ALI_HS_WRITE_ENABLED
+      WRITE_FLAG: VACCINE_HS_WRITE_ENABLED
       REPORT_NAME: ali_hs_sync.json
       MODE: ${{ inputs.mode || 'plan' }}
       DATA_DIR: ${{ github.workspace }}/db

@@ -19,6 +19,11 @@ jobs:
       GULFCARE_JULEB_API_KEY: ${{ secrets.GULFCARE_JULEB_API_KEY }}
       CLIENT_C0001_JULEB_URL: ${{ secrets.CLIENT_C0001_JULEB_URL }}
       CLIENT_C0001_JULEB_API_KEY: ${{ secrets.CLIENT_C0001_JULEB_API_KEY }}
+      CLIENT_C0001_JULEB_DB: ${{ secrets.CLIENT_C0001_JULEB_DB }}
+      CLIENT_C0001_JULEB_USER: ${{ secrets.CLIENT_C0001_JULEB_USER }}
+      CLIENT_C0001_JULEB_PASS: ${{ secrets.CLIENT_C0001_JULEB_PASS }}
+      GULFCARE_JULEB_USER: ${{ secrets.GULFCARE_JULEB_USER }}
+      GULFCARE_JULEB_PASS: ${{ secrets.GULFCARE_JULEB_PASS }}
       CLIENTS: ${{ inputs.clients }}
     steps:
       - run: |
@@ -26,8 +31,12 @@ jobs:
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
           D=customers/office/audits/juleb; mkdir -p $D; DAY=$(date -u +%F-%H%M)
           for c in $(echo "$CLIENTS" | tr ',' ' '); do
-            case $c in c0002) P=CLIENT_C0002_JULEB_;; c0011) P=GULFCARE_JULEB_;; c0001) P=CLIENT_C0001_JULEB_;; *) continue;; esac
-            python3 reference-master/tools/juleb_audit/client_audit.py $P $D/${DAY}_$c.json || echo "failed $c"
+            case $c in
+              c0002) python3 reference-master/tools/juleb_audit/client_audit.py CLIENT_C0002_JULEB_ $D/${DAY}_$c.json || echo "failed $c";;
+              c0011) python3 reference-master/tools/juleb_audit/client_audit_rpc.py https://gulfcare.juleb.com gulfcare GULFCARE_JULEB_USER GULFCARE_JULEB_PASS $D/${DAY}_$c.json || echo "failed $c";;
+              c0001) python3 reference-master/tools/juleb_audit/client_audit_rpc.py env:CLIENT_C0001_JULEB_URL env:CLIENT_C0001_JULEB_DB CLIENT_C0001_JULEB_USER CLIENT_C0001_JULEB_PASS $D/${DAY}_$c.json || echo "failed $c";;
+              *) continue;;
+            esac
           done
           cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add office/audits/juleb && (git diff --cached --quiet || git commit -q -m "juleb client audits")

@@ -47,11 +47,18 @@ jobs:
           if sku:
               st,j=call("GET",f"/catalog/stores/{S}/products?page=1&pageCount=20&search={sku}");print("search",st,json.dumps(j,ensure_ascii=False)[:1800])
           if os.environ["MODE"]=="put" and os.environ["CONFIRM"]=="CAT-TEST" and sku and os.environ["CAT"]:
-              rows=j.get("data",j) if isinstance(j,dict) else j
-              rows=rows.get("items",rows) if isinstance(rows,dict) else rows
-              p=[x for x in rows if str(x.get("sku")).lstrip("0")==sku.lstrip("0")]
+              p=[x for x in j if str(x.get("sku")).lstrip("0")==sku.lstrip("0")]
               print("matches",len(p))
-              if len(p)==1:
-                  pid=p[0].get("id") or p[0].get("iid")
-                  st,r=call("PUT",f"/catalog/stores/{S}/products/{pid}",{"categories":[{"id":os.environ["CAT"]}]});print("PUT",st,str(r)[:500])
+              if len(p)==1 and not p[0].get("isHaveValidDiscount"):
+                  iid=p[0]["integrationId"]
+                  st,g=call("GET",f"/catalog/stores/{S}/products/{iid}");o=g.get("data",g) if isinstance(g,dict) else g
+                  ids=lambda a:[str(x.get("id") if isinstance(x,dict) else x) for x in (a or [])]
+                  img=o.get("defaultImage") or ""
+                  body={"arabicName":o.get("arabicName") or "","englishName":o.get("englishName") or "","arabicDescription":o.get("arabicDescription") or "","englishDescription":o.get("englishDescription") or "","sku":o["sku"],"status":o.get("status",2),"quantity":o.get("quantity",0) or 0,"maxQuantity":o.get("maxQuantity",0) or 0,"integrationId":iid,"index":o.get("index",0) or 0,"hiddenBranches":ids(o.get("hiddenBranches")),"soldoutBranches":ids(o.get("soldOutBranches")),"price":o.get("price"),"taxType":o.get("taxType"),"returnable":bool(o.get("returnable",True)),"images":o.get("images") or ([{"url":img}] if img else []),"variantOptions":o.get("variantOptions") or [],"variants":o.get("varaints") or [],"modifiers":o.get("productModifiers") or [],"DefaultImage":img,"Tax":o.get("tax"),"IsProductLevelTax":bool(o.get("isProductLevelTax",True))}
+                  cid=int(os.environ["CAT"])
+                  for name,extra in (("industryId",{"industryId":cid}),("industry-obj",{"industryId":cid,"industry":{"id":cid}}),("categoryId",{"industryId":cid,"categoryId":cid})):
+                      st2,r=call("PUT",f"/catalog/stores/{S}/products/{iid}",dict(body,**extra))
+                      st3,g3=call("GET",f"/catalog/stores/{S}/products/{iid}");o3=g3.get("data",g3) if isinstance(g3,dict) else g3
+                      now=(o3.get("industry") or {}).get("id");print("TRY",name,"PUT",st2,str(r)[:200],"industry_now",now,"price",o3.get("price"),"was",o.get("price"))
+                      if now==cid or st2>=300: break
           PY

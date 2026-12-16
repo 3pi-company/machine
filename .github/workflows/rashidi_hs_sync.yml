@@ -38,6 +38,9 @@ jobs:
           python3 reference-master/tools/hs_sync/rashidi_sync.py
           R=$(python3 -c "import json;print(json.load(open('out/rashidi_hs_sync.json')).get('result',''))" 2>/dev/null); case "$R" in put_failed*|put_exception*|aborted*|token_failed|catalog_read_failed) python3 reference-master/tools/notify/tg_send.py --channel office --text "تنبيه هنجر الرشيدي: $R" || true;; esac
           cp out/rashidi_hs_sync.json customers/office/customers/C-0002/hungerstation/rashidi_hs_sync_latest.json 2>/dev/null || true
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 reference-master/tools/hs_sync/publish_sync_status.py c0002_hungerstation out/rashidi_hs_sync.json dd/data/health/platform_sync.json 30 || true
+          (cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add data/health/platform_sync.json && (git diff --cached --quiet || git commit -q -m "platform sync status") && for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done) || true
           cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add office/customers/C-0002/hungerstation && (git diff --cached --quiet || git commit -q -m "rashidi hs sync")
           for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

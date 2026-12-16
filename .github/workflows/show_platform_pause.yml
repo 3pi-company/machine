@@ -1,0 +1,9 @@
+# قراءة فقط: بيطبع قيمة PLATFORM_PAUSE (متغير مش سر) عشان المسؤول يعرفها. ما بيغيّرش ولا بيتخطى أي حاجة.
+name: show-platform-pause
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  show:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "PLATFORM_PAUSE=[${{ vars.PLATFORM_PAUSE }}]"

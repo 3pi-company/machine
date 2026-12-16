@@ -35,6 +35,15 @@ jobs:
               except urllib.error.HTTPError as e: return e.code,e.read().decode("utf-8","ignore")[:300]
           st,j=call("GET",f"/catalog/stores/{S}/categories/list");print("categories",st,json.dumps(j,ensure_ascii=False)[:1800])
           sku=os.environ["SKU"].strip()
+          if sku=="ALL":
+              import collections;c=collections.Counter();pg=1
+              while pg<40:
+                  st,j=call("GET",f"/catalog/stores/{S}/products?page={pg}&pageCount=100&search=")
+                  if not isinstance(j,list) or not j: break
+                  for x in j: i=x.get("industry") or {};c[(i.get("id"),i.get("englishName"),i.get("parentId"))]+=1
+                  pg+=1
+                  if len(j)<100: break
+              print("industries",json.dumps([[list(k),v] for k,v in c.most_common()],ensure_ascii=False)[:3500]);sku=""
           if sku:
               st,j=call("GET",f"/catalog/stores/{S}/products?page=1&pageCount=20&search={sku}");print("search",st,json.dumps(j,ensure_ascii=False)[:1800])
           if os.environ["MODE"]=="put" and os.environ["CONFIRM"]=="CAT-TEST" and sku and os.environ["CAT"]:

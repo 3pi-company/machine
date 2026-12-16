@@ -1,0 +1,34 @@
+# تدقيق جوليب للعملاء بالتتابع: الرشيدي ثم أحمد جمعة (خليج العناية) ثم علي. قراءة فقط عبر API الشريك، بإذن المسؤول 2026-12-16.
+# السجل: أعداد فقط. التقارير تُحفظ في ريبو customers الخاص (office/audits/juleb). وقف فوري عند 401/403/429/5xx.
+name: client-juleb-audit
+on:
+  workflow_dispatch:
+    inputs:
+      clients: { description: "مفصولة بفواصل: c0002,c0011,c0001", default: "c0002,c0011,c0001" }
+permissions: { contents: read }
+concurrency: { group: client-juleb-audit, cancel-in-progress: false }
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0002_JULEB_URL: ${{ secrets.CLIENT_C0002_JULEB_URL }}
+      CLIENT_C0002_JULEB_API_KEY: ${{ secrets.CLIENT_C0002_JULEB_API_KEY }}
+      GULFCARE_JULEB_URL: ${{ secrets.GULFCARE_JULEB_URL || secrets.CLIENT_C0011_JULEB_URL }}
+      GULFCARE_JULEB_API_KEY: ${{ secrets.GULFCARE_JULEB_API_KEY }}
+      CLIENT_C0001_JULEB_URL: ${{ secrets.CLIENT_C0001_JULEB_URL }}
+      CLIENT_C0001_JULEB_API_KEY: ${{ secrets.CLIENT_C0001_JULEB_API_KEY }}
+      CLIENTS: ${{ inputs.clients }}
+    steps:
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          D=customers/office/audits/juleb; mkdir -p $D; DAY=$(date -u +%F-%H%M)
+          for c in $(echo "$CLIENTS" | tr ',' ' '); do
+            case $c in c0002) P=CLIENT_C0002_JULEB_;; c0011) P=GULFCARE_JULEB_;; c0001) P=CLIENT_C0001_JULEB_;; *) continue;; esac
+            python3 reference-master/tools/juleb_audit/client_audit.py $P $D/${DAY}_$c.json || echo "failed $c"
+          done
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/audits/juleb && (git diff --cached --quiet || git commit -q -m "juleb client audits")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

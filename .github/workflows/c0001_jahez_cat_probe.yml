@@ -1,0 +1,48 @@
+# اختبار تصنيفات جاهز لعلي: probe = قراءة فقط (قايمة التصنيفات + شكل صنف مضاف). put = تعديل صنف واحد بس (confirm=CAT-TEST).
+name: c0001-jahez-cat-probe
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "probe أو put", default: "probe" }
+      sku: { description: "كود الصنف (put)", default: "" }
+      category_id: { description: "رقم التصنيف (put)", default: "" }
+      confirm: { description: "put: اكتب CAT-TEST", default: "" }
+concurrency: { group: c0001-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  probe:
+    if: ${{ !contains(vars.PLATFORM_PAUSE, 'jahez') && !contains(vars.PLATFORM_PAUSE, 'all') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLIENT_C0001_JAHEZ_TOKEN: ${{ secrets.CLIENT_C0001_JAHEZ_TOKEN }}
+      CLIENT_C0001_JAHEZ_STORE_ID: ${{ secrets.CLIENT_C0001_JAHEZ_STORE_ID }}
+      MODE: ${{ inputs.mode }}
+      SKU: ${{ inputs.sku }}
+      CAT: ${{ inputs.category_id }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import os,json,time,urllib.request,urllib.error
+          T=os.environ["CLIENT_C0001_JAHEZ_TOKEN"];S=os.environ["CLIENT_C0001_JAHEZ_STORE_ID"]
+          H={"Authorization":"Bearer "+T,"Accept":"application/json","language":"ar","User-Agent":"merchant-sync/1.0 (c0001)","Content-Type":"application/json"}
+          def call(m,p,b=None):
+              time.sleep(3)
+              try:
+                  with urllib.request.urlopen(urllib.request.Request("https://api.pik.sa"+p,data=json.dumps(b).encode() if b is not None else None,method=m,headers=H),timeout=60) as r:
+                      t=r.read().decode("utf-8","ignore");return r.status,(json.loads(t) if t.strip()[:1] in "{[" else t)
+              except urllib.error.HTTPError as e: return e.code,e.read().decode("utf-8","ignore")[:300]
+          st,j=call("GET",f"/catalog/stores/{S}/categories/list");print("categories",st,json.dumps(j,ensure_ascii=False)[:1800])
+          sku=os.environ["SKU"].strip()
+          if sku:
+              st,j=call("GET",f"/catalog/stores/{S}/products?page=1&pageCount=20&search={sku}");print("search",st,json.dumps(j,ensure_ascii=False)[:1800])
+          if os.environ["MODE"]=="put" and os.environ["CONFIRM"]=="CAT-TEST" and sku and os.environ["CAT"]:
+              rows=j.get("data",j) if isinstance(j,dict) else j
+              rows=rows.get("items",rows) if isinstance(rows,dict) else rows
+              p=[x for x in rows if str(x.get("sku")).lstrip("0")==sku.lstrip("0")]
+              print("matches",len(p))
+              if len(p)==1:
+                  pid=p[0].get("id") or p[0].get("iid")
+                  st,r=call("PUT",f"/catalog/stores/{S}/products/{pid}",{"categories":[{"id":os.environ["CAT"]}]});print("PUT",st,str(r)[:500])
+          PY

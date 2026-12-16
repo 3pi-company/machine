@@ -1,0 +1,32 @@
+# إضافة أصناف على جاهز لعلي (Vaccine C-0001). dry = قراءة فقط (يقرأ الكتالوج مرة ويطبع الأعداد). add = كتابة بموافقة المسؤول: mode=add + limit + confirm=ADD-ITEMS (تدريجيًا 1 ثم 10 ثم الباقي). السجل: أعداد وأكواد فقط.
+name: c0001-jahez-add
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "dry أو add", default: "dry" }
+      limit: { description: "عدد الأصناف (add)", default: "1" }
+      confirm: { description: "add: اكتب ADD-ITEMS", default: "" }
+      list: { description: "ملف القايمة داخل customers", default: "office/customers/C-0001/jahez_add_2026-12-16/jahez_add_2026-12-16.json" }
+concurrency: { group: c0001-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  add:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0001_JAHEZ_TOKEN: ${{ secrets.CLIENT_C0001_JAHEZ_TOKEN }}
+      CLIENT_C0001_JAHEZ_STORE_ID: ${{ secrets.CLIENT_C0001_JAHEZ_STORE_ID }}
+      CLIENT_C0001_JAHEZ_BRANCH_ID: ${{ secrets.CLIENT_C0001_JAHEZ_BRANCH_ID }}
+      MODE: ${{ inputs.mode }}
+      LIMIT: ${{ inputs.limit }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - run: |
+          for k in PUSH_TOKEN CLIENT_C0001_JAHEZ_TOKEN CLIENT_C0001_JAHEZ_STORE_ID CLIENT_C0001_JAHEZ_BRANCH_ID; do eval v=\$$k; [ -n "$v" ] || { echo "ناقص سر: $k"; exit 1; }; done
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/c0001-dashboard.git code 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cust 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cp "cust/${{ inputs.list }}" code/config/jahez_add_run.json
+          cd code && LIST=config/jahez_add_run.json python3 jahez_add_products.py 2>&1 | cut -c1-1500

@@ -1,0 +1,18 @@
+# فحص مطابقة معرفات هنجر للرشيدي (ترياق C-0002) مع القيم الظاهرة في البوابة: نعم/لا وأطوال فقط (لا قيم أسرار).
+name: rashidi-ids-check
+on: { workflow_dispatch: { inputs: { chain_prefix: { default: "5ff1fe3f-ec56-4949-a2ce-2a3ca9" }, vendor: { default: "202140" } } } }
+permissions: { contents: read }
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    env:
+      CHAIN: ${{ secrets.CLIENT_C0002_HUNGERSTATION_CHAIN_ID }}
+      VEND: ${{ secrets.CLIENT_C0002_HUNGERSTATION_VENDOR_ID }}
+      NAME: ${{ secrets.CLIENT_C0002_HUNGERSTATION_CLIENT_NAME }}
+      WC: ${{ inputs.chain_prefix }}
+      WV: ${{ inputs.vendor }}
+    steps:
+      - run: |
+          echo "chain_starts_with_portal_prefix: $([ "${CHAIN#$WC}" != "$CHAIN" ] && echo yes || echo no) (len ${#CHAIN})"
+          echo "vendor_id_matches_portal_202140: $([ "$VEND" = "$WV" ] && echo yes || echo no) (len ${#VEND})"
+          echo "client_name_ends_with_chain: $([ "${NAME#*-}" = "$CHAIN" ] && echo yes || echo no) (len ${#NAME})"

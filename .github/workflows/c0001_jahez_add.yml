@@ -11,7 +11,7 @@ concurrency: { group: c0001-jahez, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
   add:
-    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    if: ${{ !contains(vars.PLATFORM_PAUSE, 'jahez') && !contains(vars.PLATFORM_PAUSE, 'all') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

@@ -1,0 +1,20 @@
+# فحص مطابقة معرفات هنجر لعلي (C-0001) مع القيم الظاهرة في بوابة هنجر: يطبع نعم/لا وأطوال فقط (لا قيم أسرار).
+name: ali-ids-check
+on: { workflow_dispatch: { inputs: { chain: { default: "d94d8092-dcaf-477c-84a3-984d4fe5274f" }, vendor: { default: "202329" } } } }
+permissions: { contents: read }
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    env:
+      CHAIN: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CHAIN_ID }}
+      VEND: ${{ secrets.CLIENT_C0001_HUNGERSTATION_VENDOR_ID }}
+      NAME: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CLIENT_NAME }}
+      SEC: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET }}
+      WC: ${{ inputs.chain }}
+      WV: ${{ inputs.vendor }}
+    steps:
+      - run: |
+          echo "chain_id_matches_portal: $([ "$CHAIN" = "$WC" ] && echo yes || echo no) (len ${#CHAIN})"
+          echo "vendor_id_matches_portal: $([ "$VEND" = "$WV" ] && echo yes || echo no) (len ${#VEND})"
+          echo "client_name_prefix: $(echo "$NAME" | sed 's/-.*//' | head -c 20 | sed 's/./&/g') ; name_ends_with_chain: $([ "${NAME#*-}" = "$WC" ] && echo yes || echo no) (len ${#NAME})"
+          echo "client_secret_len: ${#SEC} ; has_whitespace_or_newline: $(printf %s "$SEC" | grep -c '[[:space:]]')"

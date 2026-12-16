@@ -25,20 +25,12 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
           python3 - <<'PY'
-          import csv, os, urllib.request, urllib.error
+          import csv, os
+          base = os.path.dirname("customers/" + os.environ["IN"])
           rows = list(csv.DictReader(open("customers/" + os.environ["IN"], encoding="utf-8")))
-          toks = [t for t in (os.environ.get("C3PI_DATA_TOKEN"), os.environ.get("PUSH_TOKEN")) if t]
-          os.makedirs("trs", exist_ok=True); out = []; miss = 0
-          for r in rows:
-              got = None
-              for t in toks:
-                  rq = urllib.request.Request(f"https://api.github.com/repos/3pi-company/{r['repo']}/contents/img/{r['file']}", headers={"Authorization": "Bearer " + t, "Accept": "application/vnd.github.raw", "User-Agent": "3pi"})
-                  try: got = urllib.request.urlopen(rq, timeout=60).read(); break
-                  except Exception: continue
-              if not got: miss += 1; continue
-              p = f"trs/{r['barcode']}.jpg"; open(p, "wb").write(got); out.append((r["barcode"], f"file:{p}@{r['store']}"))
+          out = [(r["barcode"], f"file:{base}/treasure_imgs/{r['barcode']}.jpg@{r['store']}") for r in rows if os.path.exists(f"{base}/treasure_imgs/{r['barcode']}.jpg")]
           csv.writer(open("cand.csv", "w", newline="", encoding="utf-8")).writerows([("barcode", "urls")] + out)
-          print("prepared", len(out), "missing", miss)
+          print("prepared", len(out))
           PY
           python3 reference-master/tools/harvest/host_images.py cand.csv "customers/$OUTP"
           cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com

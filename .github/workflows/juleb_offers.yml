@@ -4,7 +4,7 @@ name: juleb-offers
 on:
   workflow_dispatch:
     inputs:
-      mode: { description: "plan | apply | rollback | inspect | refresh | fields | report | sheet | apply_sheet | types | bundle_fields | bundle_apply | set_priority | drop_line | promo_info | rasd_probe | rasd_probe2 | deactivate_others | rsd_discover", default: "plan" }
+      mode: { description: "plan | apply | rollback | inspect | refresh | fields | report | sheet | apply_sheet | types | bundle_fields | bundle_apply | set_priority | drop_line | promo_info | rasd_probe | rasd_probe2 | deactivate_others | rsd_discover | rsd_juleb_side", default: "plan" }
       targets_file: { description: "ملف الأهداف داخل customers (sheet/apply_sheet)", default: "" }
       label: { description: "اسم الشيت", default: "" }
       end_date: { description: "تاريخ نهاية العرض YYYY-MM-DD (apply_sheet)", default: "" }

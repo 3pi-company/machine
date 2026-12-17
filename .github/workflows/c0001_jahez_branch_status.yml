@@ -1,0 +1,32 @@
+# قراءة فقط: حالة متجر وفرع جاهز لعلي (Vaccine): مفتوح/مغلق/مشغول/نشط وأسباب الإيقاف إن وجدت. بدون كتابة. السجل: حقول الحالة فقط.
+name: c0001-jahez-branch-status
+on: { workflow_dispatch: {} }
+concurrency: { group: c0001-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  status:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLIENT_C0001_JAHEZ_TOKEN: ${{ secrets.CLIENT_C0001_JAHEZ_TOKEN }}
+      CLIENT_C0001_JAHEZ_STORE_ID: ${{ secrets.CLIENT_C0001_JAHEZ_STORE_ID }}
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import os, json, time, urllib.request, urllib.error
+          T, S = os.environ["CLIENT_C0001_JAHEZ_TOKEN"], os.environ["CLIENT_C0001_JAHEZ_STORE_ID"]
+          H = {"Authorization": "Bearer " + T, "Accept": "application/json", "language": "ar", "User-Agent": "merchant-sync/1.0 (c0001)"}
+          def get(p):
+              time.sleep(3)
+              try:
+                  with urllib.request.urlopen(urllib.request.Request("https://api.pik.sa" + p, headers=H), timeout=60) as r:
+                      t = r.read().decode("utf-8", "ignore"); return r.status, (json.loads(t) if t.strip()[:1] in "{[" else t)
+              except urllib.error.HTTPError as e: return e.code, e.read().decode("utf-8", "ignore")[:200]
+          KEEP = lambda d: {k: v for k, v in d.items() if isinstance(v, (bool, int, float)) or (isinstance(v, str) and len(v) < 60 and not any(w in k.lower() for w in ("phone", "mobile", "email", "token", "password", "address", "name")))} if isinstance(d, dict) else d
+          st, j = get(f"/portal/stores/{S}"); print("store", st, json.dumps(KEEP(j.get("data", j) if isinstance(j, dict) else j), ensure_ascii=False)[:1500])
+          st, j = get(f"/portal/stores/{S}/branches?page=1&pageCount=50"); rows = j.get("data", j) if isinstance(j, dict) else j
+          rows = rows.get("items", rows) if isinstance(rows, dict) else rows
+          print("branches", st, len(rows) if isinstance(rows, list) else rows)
+          for b in rows if isinstance(rows, list) else []: print("branch", json.dumps(KEEP(b), ensure_ascii=False)[:1500])
+          PY

@@ -1,0 +1,51 @@
+# قراءة فقط: بيسحب صفحة Streamlit المحددة (واعتماداتها المحلية) من ريبو كلود الشخصي ويحفظها في ريبو customers الخاص للمراجعة. السجل: أسماء الملفات فقط.
+name: personal-code-extract
+on:
+  workflow_dispatch:
+    inputs:
+      page: { description: "اسم/جزء من اسم صفحة ستريم لايت (مثل Branch_Profits)", default: "Branch_Profits" }
+      out: { description: "مجلد الإخراج داخل customers", default: "office/audits/streamlit_code_2026-12-17" }
+permissions: { contents: read }
+jobs:
+  x:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PAGE: ${{ inputs.page }}
+      OUTD: ${{ inputs.out }}
+    steps:
+      - run: |
+          set -e
+          echo "::add-mask::$PERSONAL_RO_TOKEN"
+          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
+          git clone -q --depth 1 --branch claude/assortment-webhook-discovery-a4mxc6 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr >/dev/null 2>&1
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu >/dev/null 2>&1
+          python3 - <<'PY'
+          import os, re, glob, shutil
+          root = "jdr"; page = os.environ["PAGE"]; out = "cu/" + os.environ["OUTD"]; os.makedirs(out, exist_ok=True)
+          start = [f for f in glob.glob(f"{root}/**/*.py", recursive=True) if page.lower() in os.path.basename(f).lower()]
+          seen, todo = set(), list(start)
+          local = {os.path.splitext(os.path.basename(f))[0]: f for f in glob.glob(f"{root}/**/*.py", recursive=True)}
+          SEC = re.compile(r"(?i)(token|password|passwd|secret|api[_-]?key)\s*[:=]\s*['\"][^'\"\s]{6,}['\"]")
+          while todo:
+              f = todo.pop()
+              if f in seen: continue
+              seen.add(f)
+              t = open(f, encoding="utf-8", errors="ignore").read()
+              for m in re.findall(r"^\s*(?:from|import)\s+([A-Za-z0-9_\.]+)", t, re.M):
+                  nm = m.split(".")[-1]
+                  if nm in local and local[nm] not in seen: todo.append(local[nm])
+                  nm0 = m.split(".")[0]
+                  if nm0 in local and local[nm0] not in seen: todo.append(local[nm0])
+          for f in sorted(seen):
+              t = open(f, encoding="utf-8", errors="ignore").read(); t = SEC.sub(r"\1 = '<redacted>'", t)
+              dest = os.path.join(out, os.path.relpath(f, root).replace("/", "__")); open(dest, "w", encoding="utf-8").write(t)
+              print("copied", os.path.basename(f), len(t))
+          PY
+          cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add "$OUTD" && (git diff --cached --quiet || git commit -q -m "streamlit code extract")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

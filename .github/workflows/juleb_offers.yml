@@ -4,11 +4,13 @@ name: juleb-offers
 on:
   workflow_dispatch:
     inputs:
-      mode: { description: "plan | apply | rollback | inspect | refresh | fields | report | sheet | apply_sheet | types | bundle_fields | bundle_apply", default: "plan" }
+      mode: { description: "plan | apply | rollback | inspect | refresh | fields | report | sheet | apply_sheet | types | bundle_fields | bundle_apply | set_priority", default: "plan" }
       targets_file: { description: "ملف الأهداف داخل customers (sheet/apply_sheet)", default: "" }
       label: { description: "اسم الشيت", default: "" }
       end_date: { description: "تاريخ نهاية العرض YYYY-MM-DD (apply_sheet)", default: "" }
       confirm: { description: "apply_sheet: اكتب APPLY-SHEET", default: "" }
+      ids: { description: "set_priority: أرقام العروض", default: "" }
+      priority: { description: "set_priority: الأولوية (الأقل = أعلى)", default: "" }
       items: { description: "كود=سعر شامل بعد الخصم، مفصولين بفاصلة", default: "" }
       days: { description: "مدة العرض بالأيام", default: "1" }
       rollback_id: { description: "رقم العرض للتراجع", default: "" }
@@ -34,6 +36,8 @@ jobs:
       OUT_NAME: ${{ inputs.label && format('sheet_{0}.json', inputs.label) || '' }}
       END_DATE: ${{ inputs.end_date }}
       CONFIRM: ${{ inputs.confirm }}
+      IDS: ${{ inputs.ids }}
+      PRIORITY: ${{ inputs.priority }}
       ITEMS: ${{ inputs.items }}
       DAYS: ${{ inputs.days }}
       ROLLBACK_ID: ${{ inputs.rollback_id }}

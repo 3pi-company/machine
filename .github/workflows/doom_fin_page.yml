@@ -1,0 +1,40 @@
+# صفحة «التحليل المالي لدوم (جوليب)» في البورد الخفي: شهري لكل فرع + الإجمالي، آخر 4 أشهر. قراءة فقط من جوليب دوم؛ الأرقام تتحفظ في doom-data الخاص (صفحة JSON) ولا تُطبع في السجل العام (أعداد فقط).
+name: doom-fin-page
+on:
+  schedule:
+    - cron: "55 3 * * *"
+  workflow_dispatch: {}
+concurrency: { group: doom-fin, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  build:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      JULEB_URL: ${{ secrets.JULEB_URL_DOOM }}
+      JULEB_DB: ${{ secrets.JULEB_DB_DOOM }}
+      JULEB_USER: ${{ secrets.JULEB_USER_DOOM }}
+      JULEB_PASS: ${{ secrets.JULEB_PASS_DOOM }}
+      JULEB_USER2: ${{ secrets.JULEB_USER2_DOOM || secrets.DOOM_JULEB_REPORT_USER2 }}
+      JULEB_PASS2: ${{ secrets.JULEB_PASS2_DOOM || secrets.DOOM_JULEB_REPORT_PASS2 }}
+      MODE: fin_month
+      OUT_DIR: ${{ github.workspace }}/out
+    steps:
+      - run: |
+          set -e
+          HP="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          for i in 0 1 2 3; do
+            M=$(date -u -d "$(date -u +%Y-%m-15) -${i} month" +%Y-%m)
+            MONTH=$M python3 rm/tools/juleb_offers/offers.py | tail -1 | cut -c1-80
+          done
+          python3 rm/tools/hidden/build_fin_page.py out dd
+          cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add data/hidden && (git diff --cached --quiet && echo nochange || git commit -q -m "hidden board: fin_doom")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done
+          echo published

@@ -4,13 +4,14 @@ name: juleb-offers
 on:
   workflow_dispatch:
     inputs:
-      mode: { description: "plan | apply | rollback | inspect | refresh | fields | report | sheet | apply_sheet | types | bundle_fields | bundle_apply | set_priority | drop_line | promo_info | rasd_probe | rasd_probe2 | deactivate_others | rsd_discover | rsd_juleb_side | fin_fields | fin_month | fin_diag | order_lookup", default: "plan" }
+      mode: { description: "plan | apply | rollback | inspect | refresh | fields | report | sheet | apply_sheet | types | bundle_fields | bundle_apply | set_priority | drop_line | promo_info | rasd_probe | rasd_probe2 | deactivate_others | rsd_discover | rsd_juleb_side | fin_fields | fin_month | fin_diag | order_lookup | add_line | archive_ids", default: "plan" }
       targets_file: { description: "ملف الأهداف داخل customers (sheet/apply_sheet)", default: "" }
       label: { description: "اسم الشيت", default: "" }
       end_date: { description: "تاريخ نهاية العرض YYYY-MM-DD (apply_sheet)", default: "" }
       confirm: { description: "apply_sheet: اكتب APPLY-SHEET", default: "" }
       ids: { description: "set_priority: أرقام العروض", default: "" }
       month: { description: "fin_month: YYYY-MM", default: "" }
+      target: { description: "add_line: السعر الهدف شامل الضريبة", default: "" }
       keep_ids: { description: "deactivate_others: العروض المستثناة من الإيقاف", default: "" }
       include_special: { description: "1 = يوقف كمان خصم الموظفين وإحالة الدكتور", default: "0" }
       promo_id: { description: "drop_line: رقم العرض", default: "" }
@@ -43,6 +44,7 @@ jobs:
       CONFIRM: ${{ inputs.confirm }}
       IDS: ${{ inputs.ids }}
       MONTH: ${{ inputs.month }}
+      TARGET: ${{ inputs.target }}
       KEEP_IDS: ${{ inputs.keep_ids }}
       INCLUDE_SPECIAL: ${{ inputs.include_special }}
       PROMO_ID: ${{ inputs.promo_id }}

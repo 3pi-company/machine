@@ -22,7 +22,6 @@ jobs:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       MODE: ${{ inputs.mode || 'auto' }}
-      APPROVED_PRICE_SKUS: "18549,18596,0000018083,18396,0000018701,18129,18132,18527,18406,0000018831,18410,19011,18181,0000018766,0000018769,18474,18569,18131,18282,18327,0000018127,18728,18686,0000018498,18365,18366,18702,18321,18323,18704"   # اعتماد المسؤول 2026-12-17 لتغيير سعر >50% لـ30 صنف (تصحيح تصادم الأكواد). تُشال بعد التنفيذ.
       DATA_DIR: ${{ github.workspace }}/db
       STATE_PATH: ${{ github.workspace }}/customers/office/customers/C-0002/hungerstation/state.json
       EXCL_PATH: ${{ github.workspace }}/customers/office/exclusions/temp_all_clients_review_2026-12-14.json

@@ -46,6 +46,17 @@ jobs:
               dest = os.path.join(out, os.path.relpath(f, root).replace("/", "__")); open(dest, "w", encoding="utf-8").write(t)
               print("copied", os.path.basename(f), len(t))
           PY
+          python3 - <<'PY'
+          import json, os, collections
+          f = "jdr/data/pos_orders/2026-11.json"; out = "cu/" + os.environ["OUTD"]
+          if os.path.exists(f):
+              d = json.load(open(f)); days = collections.defaultdict(lambda: [0, 0.0, 0.0]); keys = set()
+              for o in d.get("orders") or []:
+                  keys |= set(o.keys())
+                  k = (str(o.get("branch")), str(o.get("date"))[:10]); days[k][0] += 1; days[k][1] += float(o.get("total") or 0); days[k][2] += float(o.get("tax") or 0)
+              json.dump({"fields": sorted(keys), "top_keys": list(d.keys()), "generated_at": d.get("generated_at"), "days": {f"{k[0]}|{k[1]}": [v[0], round(v[1], 2), round(v[2], 2)] for k, v in days.items()}}, open(out + "/snapshot_pos_orders_2026-11_days.json", "w"))
+              print("snapshot days", len(days))
+          PY
           cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add "$OUTD" && (git diff --cached --quiet || git commit -q -m "streamlit code extract")
           for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

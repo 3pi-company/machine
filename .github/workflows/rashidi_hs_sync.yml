@@ -22,6 +22,7 @@ jobs:
       TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       MODE: ${{ inputs.mode || 'auto' }}
+      APPROVED_PRICE_SKUS: "0000018729,26117"   # اعتماد المسؤول 2026-12-18: سعر جوليب صح (ليفري كلوت 100 وبيبي جوي رقم 6 بـ44). تُشال بعد التنفيذ.
       DATA_DIR: ${{ github.workspace }}/db
       STATE_PATH: ${{ github.workspace }}/customers/office/customers/C-0002/hungerstation/state.json
       EXCL_PATH: ${{ github.workspace }}/customers/office/exclusions/temp_all_clients_review_2026-12-14.json

@@ -10,6 +10,7 @@ on:
       end_date: { description: "تاريخ نهاية العرض YYYY-MM-DD (apply_sheet)", default: "" }
       confirm: { description: "apply_sheet: اكتب APPLY-SHEET", default: "" }
       ids: { description: "set_priority: أرقام العروض", default: "" }
+      month: { description: "fin_month: YYYY-MM", default: "" }
       keep_ids: { description: "deactivate_others: العروض المستثناة من الإيقاف", default: "" }
       include_special: { description: "1 = يوقف كمان خصم الموظفين وإحالة الدكتور", default: "0" }
       promo_id: { description: "drop_line: رقم العرض", default: "" }
@@ -41,6 +42,7 @@ jobs:
       END_DATE: ${{ inputs.end_date }}
       CONFIRM: ${{ inputs.confirm }}
       IDS: ${{ inputs.ids }}
+      MONTH: ${{ inputs.month }}
       KEEP_IDS: ${{ inputs.keep_ids }}
       INCLUDE_SPECIAL: ${{ inputs.include_special }}
       PROMO_ID: ${{ inputs.promo_id }}

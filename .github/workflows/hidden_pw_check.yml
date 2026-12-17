@@ -1,0 +1,14 @@
+# فحص وجود سر باسورد البورد الخفي (OK/MISSING) بالاسم فقط، من غير طباعة أي قيمة.
+name: hidden-pw-check
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    env:
+      HB: ${{ secrets.HIDDEN_BOARD_PASSWORD }}
+      OK1: ${{ secrets.OWNER_BOARD_GH_TOKEN }}
+      OK2: ${{ secrets.OWNER_BOARD_KEY }}
+    steps:
+      - run: |
+          for k in HB OK1 OK2; do v="${!k}"; if [ -n "$v" ]; then echo "$k OK len=${#v}"; else echo "$k MISSING"; fi; done

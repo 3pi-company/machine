@@ -12,6 +12,8 @@ on:
       ids: { description: "set_priority: أرقام العروض", default: "" }
       month: { description: "fin_month: YYYY-MM", default: "" }
       target: { description: "add_line: السعر الهدف شامل الضريبة", default: "" }
+      names: { description: "vendor_probe: search names", default: "" }
+      partner_ids: { description: "vendor_dump: partner ids", default: "" }
       codes: { description: "merge_lines: أكواد مفصولة بفاصلة", default: "" }
       keep_ids: { description: "deactivate_others: العروض المستثناة من الإيقاف", default: "" }
       include_special: { description: "1 = يوقف كمان خصم الموظفين وإحالة الدكتور", default: "0" }
@@ -47,6 +49,8 @@ jobs:
       MONTH: ${{ inputs.month }}
       TARGET: ${{ inputs.target }}
       CODES: ${{ inputs.codes }}
+      NAMES: ${{ inputs.names }}
+      PARTNER_IDS: ${{ inputs.partner_ids }}
       KEEP_IDS: ${{ inputs.keep_ids }}
       INCLUDE_SPECIAL: ${{ inputs.include_special }}
       PROMO_ID: ${{ inputs.promo_id }}

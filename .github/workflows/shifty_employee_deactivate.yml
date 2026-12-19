@@ -1,0 +1,32 @@
+# إيقاف موظف في شيفتي (طلب المسؤول): MODE=inspect أو apply مع confirm=DEACTIVATE. النتيجة في customers/office/employees إلى ريبو customers الخاص (مسار office/employees). السجل: أعداد فقط. يحتاج SHIFTY_ADMIN_USER/PASS.
+name: shifty-employee-deactivate
+on:
+  workflow_dispatch:
+    inputs:
+      emp_name: { description: "جزء من اسم الموظف", default: "" }
+      mode: { description: "inspect | apply", default: "inspect" }
+      confirm: { description: "اكتب DEACTIVATE للتنفيذ", default: "" }
+      slug: { description: "اسم مجلد المخرج (إنجليزي)", default: "deact" }
+permissions: { contents: read }
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SHIFTY_ADMIN_USER: ${{ secrets.SHIFTY_ADMIN_USER }}
+      SHIFTY_ADMIN_PASS: ${{ secrets.SHIFTY_ADMIN_PASS }}
+      EMP_NAME: ${{ inputs.emp_name }}
+      MODE: ${{ inputs.mode }}
+      CONFIRM: ${{ inputs.confirm }}
+      SLUG: ${{ inputs.slug }}
+    steps:
+      - run: |
+          pip install -q requests
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          D="customers/office/employees/$SLUG"; mkdir -p "$D"
+          OUT_DIR="$D" python3 reference-master/tools/shifty/employee_deactivate.py
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/employees && (git diff --cached --quiet || git commit -q -m "shifty employee deactivate")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

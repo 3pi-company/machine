@@ -27,6 +27,9 @@ jobs:
           echo "::add-mask::$PUSH_TOKEN"
           [ -n "$CF_ACCOUNT_ID" ] && [ -n "$R2_ACCESS_KEY_ID" ] && [ -n "$R2_SECRET_ACCESS_KEY" ] || { echo "ناقص سر R2 أو CF_ACCOUNT_ID"; exit 1; }
           echo "supabase_key: $([ -n "$SUPABASE_SERVICE_KEY" ] && echo present || echo MISSING) | treasure_read_token: $([ -n "$TREASURE_READ_TOKEN" ] && echo present || echo MISSING)"
+          # لو القيمتين متبدلتين (ID=64 حرف والسر=32) نبدّلهم هنا من غير ما نطبع شيء
+          if [ ${#R2_ACCESS_KEY_ID} -eq 64 ] && [ ${#R2_SECRET_ACCESS_KEY} -eq 32 ]; then _t="$R2_ACCESS_KEY_ID"; export R2_ACCESS_KEY_ID="$R2_SECRET_ACCESS_KEY"; export R2_SECRET_ACCESS_KEY="$_t"; echo "r2 key values were swapped: auto-fixed"; fi
+          echo "r2 key lengths: id=${#R2_ACCESS_KEY_ID} secret=${#R2_SECRET_ACCESS_KEY}"
           pip install -q boto3
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

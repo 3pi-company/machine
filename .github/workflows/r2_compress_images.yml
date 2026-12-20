@@ -1,0 +1,60 @@
+# ضغط صور R2 في مكانها (نفس المفتاح والرابط) لتوفير المساحة (بقرار المسؤول 2026-12-20): أقصى ضلع 1000px، JPEG جودة 85، PNG محسّن. الأصل محفوظ في ريبو الصور الشخصي. dry_run=1 تقدير بدون كتابة. السجل: أعداد وأحجام فقط.
+name: r2-compress-images
+on:
+  workflow_dispatch:
+    inputs:
+      prefix: { description: "بادئة الباكت", default: "by_juleb_code/" }
+      dry_run: { description: "1 = تقدير فقط، 0 = تنفيذ", default: "1" }
+      limit: { description: "أقصى عدد ملفات تتفحص في التشغيلة (0 = الكل)", default: "400" }
+      min_kb: { description: "أقل حجم يستاهل الضغط (KB)", default: "150" }
+concurrency: { group: r2-compress, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      EP: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      B: ${{ secrets.R2_BUCKET }}
+      PFX: ${{ inputs.prefix }}
+      DRY: ${{ inputs.dry_run }}
+      LIMIT: ${{ inputs.limit }}
+      MINKB: ${{ inputs.min_kb }}
+    steps:
+      - run: |
+          pip install -q boto3 pillow
+          python3 - <<'PY'
+          import os, io, sys, boto3
+          from concurrent.futures import ThreadPoolExecutor
+          from PIL import Image
+          s3 = boto3.client("s3", endpoint_url=os.environ["EP"], region_name="auto")
+          B, pfx, dry, lim, mink = os.environ["B"], os.environ["PFX"], os.environ["DRY"] == "1", int(os.environ["LIMIT"] or 0), int(os.environ["MINKB"]) * 1000
+          keys = []
+          for pg in s3.get_paginator("list_objects_v2").paginate(Bucket=B, Prefix=pfx):
+              for o in pg.get("Contents", []):
+                  if o["Size"] >= mink and o["Key"].lower().endswith((".jpg", ".jpeg", ".png")): keys.append((o["Key"], o["Size"]))
+          print("candidates", len(keys), "total_gb", round(sum(s for _, s in keys) / 1e9, 2))
+          if lim: keys = keys[:lim]
+          def one(ks):
+              k, old = ks
+              try:
+                  h = s3.head_object(Bucket=B, Key=k); body = s3.get_object(Bucket=B, Key=k)["Body"].read()
+                  im = Image.open(io.BytesIO(body)); png = k.lower().endswith(".png"); w, hh = im.size
+                  if max(w, hh) > 1000: im.thumbnail((1000, 1000), Image.LANCZOS)
+                  buf = io.BytesIO()
+                  if png: im.save(buf, "PNG", optimize=True)
+                  else: im.convert("RGB").save(buf, "JPEG", quality=85, optimize=True, progressive=True)
+                  new = buf.getvalue()
+                  if len(new) > 0.7 * old: return (old, old, "skip")
+                  if not dry:
+                      extra = {"CacheControl": h["CacheControl"]} if h.get("CacheControl") else {}
+                      s3.put_object(Bucket=B, Key=k, Body=new, ContentType=h.get("ContentType") or ("image/png" if png else "image/jpeg"), **extra)
+                  return (old, len(new), "ok")
+              except Exception as e: return (old, old, "err")
+          with ThreadPoolExecutor(8) as ex: res = list(ex.map(one, keys))
+          ok = [r for r in res if r[2] == "ok"]
+          print("checked", len(res), "compressed" if not dry else "would_compress", len(ok), "skipped", sum(1 for r in res if r[2] == "skip"), "errors", sum(1 for r in res if r[2] == "err"))
+          print("saved_mb", round(sum(a - b for a, b, _ in ok) / 1e6, 1), "of_checked_mb", round(sum(a for a, _, _ in res) / 1e6, 1), "dry_run", dry)
+          PY

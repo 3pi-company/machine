@@ -21,7 +21,7 @@ jobs:
           res = {}
           def run(pw, name, base):
               b = pw.chromium.launch(); ctx = b.new_context(viewport={"width": 1400, "height": 900}); pg = ctx.new_page(); errs = []; bad = []
-              pg.on("pageerror", lambda e: errs.append(str(e)[:80])); pg.on("requestfailed", lambda r: bad.append(r.url.split("?")[0][-60:]))
+              pg.on("pageerror", lambda e: errs.append((pg.url.split("#")[-1][:30] + " | " + str(e)[:80] + " | " + (getattr(e, "stack", "") or "").replace("\n", " ")[:300]))); pg.on("requestfailed", lambda r: bad.append(r.url.split("?")[0][-60:]))
               pg.on("response", lambda r: bad.append(f"{r.status} " + r.url.split("?")[0][-50:]) if r.status >= 400 and "favicon" not in r.url else None)
               out = {"load": False, "login": False, "routes": {}}
               pg.goto(base + "/", wait_until="networkidle", timeout=60000); out["load"] = pg.locator("input[name=u]").count() > 0
@@ -31,8 +31,9 @@ jobs:
               if out["login"]:
                   for r in ROUTES:
                       pg.evaluate(f"location.hash='{r}'"); pg.wait_for_timeout(3500)
-                      out["routes"][r] = {"rows": pg.locator("tr").count(), "cards": pg.locator(".card").count(), "text": len(pg.inner_text("body")), "err_toast": pg.locator(".toast.err, .toast.bad").count()}
-              out["page_errors"] = len(errs); out["bad_requests"] = len(set(bad)); out["bad_sample"] = sorted(set(bad))[:4]; out["err_sample"] = errs[:3]
+                      out["routes"][r] = {"txt": (pg.inner_text("body")[:260].replace("\n", " | ") if r == "#/labels" else ""), "rows": pg.locator("tr").count(), "cards": pg.locator(".card").count(), "text": len(pg.inner_text("body")), "err_toast": pg.locator(".toast.err, .toast.bad").count()}
+              out["label_text"] = None
+              out["page_errors"] = len(errs); out["bad_requests"] = len(set(bad)); out["bad_sample"] = sorted(set(bad))[:4]; out["err_sample"] = errs[:4]
               b.close(); return out
           with sync_playwright() as pw:
               for n, u in SITES.items(): res[n] = run(pw, n, u)
@@ -44,7 +45,7 @@ jobs:
               ctx.clear_cookies(); b.close()
               for path in ("/q.html", "/hs-guide.html", "/hs-sensor.user.js", "/labels_offers.js", "/offers_doom.json"):
                   import urllib.request
-                  try: res["http" + path] = urllib.request.urlopen(SITES["NEW"] + path, timeout=30).status
+                  try: res["http" + path] = urllib.request.urlopen(urllib.request.Request(SITES["NEW"] + path, headers={"User-Agent": "Mozilla/5.0"}), timeout=30).status
                   except Exception as e: res["http" + path] = str(e)[:40]
           print(json.dumps(res, ensure_ascii=False, indent=1))
           cmp = []

@@ -5,7 +5,9 @@ name: gulfcare-pull
 on:
   schedule:
     - cron: "37 3-19 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      mode: { description: "full | light (light = مخزون + مبيعات اليوم والأمس فقط)", default: "full" }
 concurrency: { group: gulfcare, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -18,6 +20,7 @@ jobs:
       GULFCARE_JULEB_PASS: ${{ secrets.GULFCARE_JULEB_PASS }}
       PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
       OUT_DIR: ${{ github.workspace }}/out
+      GULFCARE_MODE: ${{ inputs.mode == 'light' && 'light' || '' }}
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }

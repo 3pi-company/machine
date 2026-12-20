@@ -1,0 +1,27 @@
+# حذف بادئة كاملة من باكت R2 (بقرار المسؤول، بعد التأكد إن مفيش مرجع). confirm=DELETE مطلوب. السجل: أعداد فقط.
+name: r2-delete-prefix
+on:
+  workflow_dispatch:
+    inputs:
+      prefix: { description: "البادئة (مثلًا hungerstation_orphaned_harvest/)", required: true }
+      confirm: { description: "اكتب DELETE", default: "" }
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      EP: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      B: ${{ secrets.R2_BUCKET }}
+      PFX: ${{ inputs.prefix }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - run: |
+          set -e
+          [ "$CONFIRM" = "DELETE" ] || { echo "ناقص confirm=DELETE"; exit 1; }
+          case "$PFX" in ""|"/"|"p/"|"by_juleb_code/"|"vera_by_code/") echo "بادئة محمية"; exit 1;; esac
+          before=$(aws s3 ls "s3://$B/$PFX" --recursive --endpoint-url "$EP" | wc -l); echo "before: $before files"
+          aws s3 rm "s3://$B/$PFX" --recursive --endpoint-url "$EP" >/dev/null
+          after=$(aws s3 ls "s3://$B/$PFX" --recursive --endpoint-url "$EP" | wc -l); echo "after: $after files"

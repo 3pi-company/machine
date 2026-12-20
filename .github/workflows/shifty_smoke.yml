@@ -1,0 +1,56 @@
+# فحص دخان شيفتي الجديد (shifty.3pico.com) مقابل القديم (shifty-3pi.vercel.app): تحميل، دخول مدير، صفحات الأدمن والملصقات، تحويل الجهاز (handoff) ومقارنة. قراءة فقط، السجل أعداد وحالات فقط (بلا أسماء/أرقام مالية).
+name: shifty-smoke
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SHIFTY_ADMIN_USER: ${{ secrets.SHIFTY_ADMIN_USER }}
+      SHIFTY_ADMIN_PASS: ${{ secrets.SHIFTY_ADMIN_PASS }}
+    steps:
+      - run: |
+          pip install -q playwright && playwright install --with-deps chromium >/dev/null 2>&1
+          cat > smoke.py <<'PY'
+          import os, re, json, sys
+          from playwright.sync_api import sync_playwright
+          U, P = os.environ.get("SHIFTY_ADMIN_USER", ""), os.environ.get("SHIFTY_ADMIN_PASS", "")
+          SITES = {"NEW": "https://shifty.3pico.com", "OLD": "https://shifty-3pi.vercel.app"}
+          ROUTES = ["#/admin/live", "#/admin/staff", "#/admin/branches", "#/admin/month", "#/admin/incentives", "#/admin/tasks", "#/labels", "#/admin/labels"]
+          res = {}
+          def run(pw, name, base):
+              b = pw.chromium.launch(); ctx = b.new_context(viewport={"width": 1400, "height": 900}); pg = ctx.new_page(); errs = []; bad = []
+              pg.on("pageerror", lambda e: errs.append(str(e)[:80])); pg.on("requestfailed", lambda r: bad.append(r.url.split("?")[0][-60:]))
+              pg.on("response", lambda r: bad.append(f"{r.status} " + r.url.split("?")[0][-50:]) if r.status >= 400 and "favicon" not in r.url else None)
+              out = {"load": False, "login": False, "routes": {}}
+              pg.goto(base + "/", wait_until="networkidle", timeout=60000); out["load"] = pg.locator("input[name=u]").count() > 0
+              if out["load"] and U:
+                  pg.fill("input[name=u]", U); pg.fill("input[name=p]", P); pg.click("form#login button[type=submit]"); pg.wait_for_timeout(4000)
+                  out["login"] = pg.locator("input[name=u]").count() == 0
+              if out["login"]:
+                  for r in ROUTES:
+                      pg.evaluate(f"location.hash='{r}'"); pg.wait_for_timeout(3500)
+                      out["routes"][r] = {"rows": pg.locator("tr").count(), "cards": pg.locator(".card").count(), "text": len(pg.inner_text("body")), "err_toast": pg.locator(".toast.err, .toast.bad").count()}
+              out["page_errors"] = len(errs); out["bad_requests"] = len(set(bad)); out["bad_sample"] = sorted(set(bad))[:4]; out["err_sample"] = errs[:3]
+              b.close(); return out
+          with sync_playwright() as pw:
+              for n, u in SITES.items(): res[n] = run(pw, n, u)
+              # handoff: قديم -> جديد
+              b = pw.chromium.launch(); ctx = b.new_context(); pg = ctx.new_page()
+              pg.goto(SITES["OLD"] + "/", wait_until="load"); pg.evaluate("localStorage.setItem('shifty_device','SMOKE_TEST_TOKEN')")
+              pg.goto(SITES["OLD"] + "/handoff-old.html", wait_until="load"); pg.wait_for_timeout(5000)
+              res["handoff"] = {"landed_on_new": "shifty.3pico.com" in pg.url, "hash_cleared": "handoff=" not in pg.url, "device_stored": pg.evaluate("localStorage.getItem('shifty_device')") == "SMOKE_TEST_TOKEN"}
+              ctx.clear_cookies(); b.close()
+              for path in ("/q.html", "/hs-guide.html", "/hs-sensor.user.js", "/labels_offers.js", "/offers_doom.json"):
+                  import urllib.request
+                  try: res["http" + path] = urllib.request.urlopen(SITES["NEW"] + path, timeout=30).status
+                  except Exception as e: res["http" + path] = str(e)[:40]
+          print(json.dumps(res, ensure_ascii=False, indent=1))
+          cmp = []
+          for r in ROUTES:
+              a, c = res["NEW"]["routes"].get(r), res["OLD"]["routes"].get(r)
+              if a and c: cmp.append((r, "rows new/old", a["rows"], c["rows"], "OK" if abs(a["rows"] - c["rows"]) <= max(2, 0.1 * c["rows"]) else "DIFF"))
+          print("COMPARE", cmp)
+          PY
+          python3 smoke.py

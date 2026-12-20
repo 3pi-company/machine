@@ -19,7 +19,9 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID || secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-      TREASURE_READ_TOKEN: ${{ secrets.TREASURE_READ_TOKEN || secrets.OWNER_BOARD_GH_TOKEN }}
+      TREASURE_READ_TOKEN: ${{ secrets.TREASURE_READ_TOKEN }}
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      OWNER_BOARD_GH_TOKEN: ${{ secrets.OWNER_BOARD_GH_TOKEN }}
     steps:
       - name: Backup
         run: |
@@ -30,6 +32,8 @@ jobs:
           # لو القيمتين متبدلتين (ID=64 حرف والسر=32) نبدّلهم هنا من غير ما نطبع شيء
           if [ ${#R2_ACCESS_KEY_ID} -eq 64 ] && [ ${#R2_SECRET_ACCESS_KEY} -eq 32 ]; then _t="$R2_ACCESS_KEY_ID"; export R2_ACCESS_KEY_ID="$R2_SECRET_ACCESS_KEY"; export R2_SECRET_ACCESS_KEY="$_t"; echo "r2 key values were swapped: auto-fixed"; fi
           echo "r2 key lengths: id=${#R2_ACCESS_KEY_ID} secret=${#R2_SECRET_ACCESS_KEY}"
+          # أول توكن يقدر يقرا الشاردات (من غير طباعة أي قيمة): TREASURE_READ_TOKEN ثم PERSONAL_RO_TOKEN ثم OWNER_BOARD_GH_TOKEN
+          unset _ok; for _T in "$TREASURE_READ_TOKEN" "$PERSONAL_RO_TOKEN" "$OWNER_BOARD_GH_TOKEN"; do [ -n "$_T" ] || continue; echo "::add-mask::$_T"; if git ls-remote -q "https://x-access-token:${_T}@github.com/dramralaa/treasure-img-0.git" HEAD >/dev/null 2>&1; then export TREASURE_READ_TOKEN="$_T"; _ok=1; break; fi; done; echo "treasure read token usable: ${_ok:-no}"
           pip install -q boto3
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

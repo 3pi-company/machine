@@ -1,0 +1,17 @@
+# إحصاء استخدام R2 (قراءة فقط): عدد الملفات والحجم لكل باكت وبادئة. السجل أعداد وأحجام فقط.
+name: r2-stats
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      EP: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      B: ${{ secrets.R2_BUCKET }}
+    steps:
+      - run: |
+          aws s3api list-objects-v2 --bucket "$B" --endpoint-url "$EP" --query 'Contents[].[Key,Size]' --output text 2>/dev/null | awk '{split($1,a,"/"); p=(index($1,"/")>0)?a[1]"/":"(root)"; n[p]++; s[p]+=$2} END{for(k in n) printf "%s files=%d size_gb=%.2f avg_kb=%.0f\n",k,n[k],s[k]/1e9,s[k]/n[k]/1e3}' | sort

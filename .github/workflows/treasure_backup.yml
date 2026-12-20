@@ -1,4 +1,5 @@
 # نسخة احتياطية خام للكنزين في R2 خاص «3pi-treasure-backup» (طلب المسؤول 2026-11-27). منقولة من reference-master (الدقايق الخاصة خلصت) لـmachine العام. يدوي + أسبوعي. السجل: أعداد فقط.
+# مفتاح R2 للنسخة: R2_BACKUP_ACCESS_KEY_ID/R2_BACKUP_SECRET_ACCESS_KEY (أو الافتراضي). صور الشاردات: TREASURE_READ_TOKEN أو OWNER_BOARD_GH_TOKEN (بقرار المسؤول).
 # الأسرار المطلوبة في machine: R2_ACCESS_KEY_ID وR2_SECRET_ACCESS_KEY وCF_ACCOUNT_ID وCF_API_TOKEN وPUSH_TOKEN (موجودة). اختياري: TREASURE_READ_TOKEN (صور الشاردات) وSUPABASE_SERVICE_KEY (قاعدة الكنز) — لو ناقصين بيتخطى الجزء الخاص بيهم.
 name: treasure-backup
 on:
@@ -15,10 +16,10 @@ jobs:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
       CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID || secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-      TREASURE_READ_TOKEN: ${{ secrets.TREASURE_READ_TOKEN }}
+      TREASURE_READ_TOKEN: ${{ secrets.TREASURE_READ_TOKEN || secrets.OWNER_BOARD_GH_TOKEN }}
     steps:
       - name: Backup
         run: |

@@ -67,15 +67,13 @@ jobs:
           ls work/out/data/jahez >/dev/null 2>&1 || exit 0
           R="https://x-access-token:${PUSH_TOKEN}@github.com/${REPO}.git"
           cfg() { git config user.name "3pi"; git config user.email "3pi-company@users.noreply.github.com"; }
-          pushb() { git push -q "$R" "HEAD:$1" 2>/dev/null || (git pull -q --rebase "$R" "$1" 2>/dev/null && git push -q "$R" "HEAD:$1" 2>/dev/null); }
-          cd databranch && cfg && mkdir -p data/jahez && (cp ../work/out/data/jahez/sync_*.json ../work/out/data/jahez/price_*.json data/jahez/ 2>/dev/null || cp ../work/out/data/jahez/sync_*.json data/jahez/)
-          git add data/jahez
-          git diff --cached --quiet || git commit -q -m "jahez-sync ${GITHUB_RUN_ID}"
+          stage() { mkdir -p data/jahez && (cp ../work/out/data/jahez/sync_*.json ../work/out/data/jahez/price_*.json data/jahez/ 2>/dev/null || cp ../work/out/data/jahez/sync_*.json data/jahez/); git add data/jahez; git diff --cached --quiet || git commit -q -m "jahez-sync ${GITHUB_RUN_ID}"; }
+          # عند تعارض (كاتبين على sync_health.json): نتخلى عن الـrebase ونعيد التجهيز فوق آخر نسخة من الفرع (ملفاتنا الأحدث تكسب)
+          pushb() { for t in 1 2 3; do git push -q "$R" "HEAD:$1" 2>/dev/null && return 0; git rebase --abort 2>/dev/null || true; git fetch -q "$R" "$1" 2>/dev/null && git reset -q --hard FETCH_HEAD && stage; done; git push -q "$R" "HEAD:$1" 2>/dev/null; }
+          cd databranch && cfg && stage
           pushb data
           cd ..
           if git ls-remote --exit-code --heads "$R" deploy >/dev/null 2>&1; then
-            git clone -q --depth 1 --branch deploy "$R" p 2>/dev/null && cd p && cfg && mkdir -p data/jahez && (cp ../work/out/data/jahez/sync_*.json ../work/out/data/jahez/price_*.json data/jahez/ 2>/dev/null || cp ../work/out/data/jahez/sync_*.json data/jahez/)
-            git add data/jahez
-            git diff --cached --quiet || git commit -q -m "jahez-sync ${GITHUB_RUN_ID}"
+            git clone -q --depth 1 --branch deploy "$R" p 2>/dev/null && cd p && cfg && stage
             pushb deploy
           fi

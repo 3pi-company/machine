@@ -1,0 +1,83 @@
+# صورة إعلان واحد لفيرا على جاهز: view = حفظ الصورة الحالية في customers للمراجعة. set = رفع صورة جديدة (من رابط) وربطها بـPUT كامل + تحقق.
+name: c0007-jahez-image
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "view أو set", default: "view" }
+      id: { description: "integrationId", required: true }
+      url: { description: "set: رابط الصورة الجديدة", default: "" }
+concurrency: { group: c0007-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  img:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      T: ${{ secrets.VERA_JAHEZ_TOKEN }}
+      ST: ${{ secrets.VERA_JAHEZ_STORE_ID }}
+      MODE: ${{ inputs.mode }}
+      IID: ${{ inputs.id }}
+      URL: ${{ inputs.url }}
+    steps:
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cust 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          pip install -q pillow
+          python3 - <<'PY'
+          import os, io, json, time, uuid, re, sys, urllib.request, urllib.error
+          from PIL import Image
+          T, ST, IID, MODE = os.environ["T"], os.environ["ST"], os.environ["IID"], os.environ["MODE"]
+          H = {"Authorization": f"Bearer {T}", "Accept": "application/json", "language": "ar", "User-Agent": "merchant-sync/1.0"}
+          def call(m, p, data=None, extra=None):
+              time.sleep(2)
+              try:
+                  with urllib.request.urlopen(urllib.request.Request("https://api.pik.sa" + p, data=data, method=m, headers={**H, **(extra or {})}), timeout=60) as r:
+                      t = r.read().decode("utf-8", "ignore"); return r.status, (json.loads(t) if t.strip()[:1] in '{["' else t)
+              except urllib.error.HTTPError as e: return e.code, ""
+          def one():
+              st, j = call("GET", f"/catalog/stores/{ST}/products/{IID}")
+              for _ in range(4):
+                  if isinstance(j, dict) and "sku" in j: break
+                  j = (j.get("data") or j.get("item") or j.get("product") or {}) if isinstance(j, dict) else {}
+              return st, j
+          st, p = one()
+          if st != 200 or not p.get("sku"): sys.exit(f"read {st}")
+          cur = p.get("defaultImage") or ""
+          print("has_image", bool(cur), "n_images", len(p.get("images") or []))
+          if MODE == "view":
+              if cur:
+                  for base in ("", "https://d2r9hvbz3bkn4z.cloudfront.net/", "https://cdn.pik.sa/", "https://api.pik.sa/"):
+                      u = cur if cur.startswith("http") else base + cur.lstrip("/")
+                      if not u.startswith("http"): continue
+                      try:
+                          b = urllib.request.urlopen(u, timeout=30).read(); Image.open(io.BytesIO(b)).convert("RGB").save("cust/office/customers/C-0007/arvita_jahez_current.jpg"); print("saved"); break
+                      except Exception: pass
+              json.dump({"defaultImage": cur, "name": p.get("englishName")}, open("cust/office/customers/C-0007/arvita_jahez_current.json", "w"))
+              os.system('cd cust && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add office/customers/C-0007 && git commit -qm "arvita current image" && git -c http.extraHeader="%s" push -q origin HEAD:main' % ("Authorization: Basic " + __import__("base64").b64encode(("x-access-token:" + os.environ["PUSH_TOKEN"]).encode()).decode()))
+              sys.exit(0)
+          raw = urllib.request.urlopen(urllib.request.Request(os.environ["URL"], headers={"User-Agent": "merchant-sync/1.0"}), timeout=60).read()
+          buf = io.BytesIO(); Image.open(io.BytesIO(raw)).convert("RGB").save(buf, "WEBP", quality=90)
+          bd = uuid.uuid4().hex
+          body = (f'--{bd}\r\nContent-Disposition: form-data; name="file"; filename="skuZE37N5.webp"\r\nContent-Type: image/webp\r\n\r\n').encode() + buf.getvalue() + f"\r\n--{bd}--\r\n".encode()
+          s0, r0 = call("POST", "/utilities/images/products", body, {"Content-Type": f"multipart/form-data; boundary={bd}", "foldername": str(uuid.uuid4())})
+          m = re.search(r'[0-9a-f-]{36}/[0-9a-f-]{36}\.webp', json.dumps(r0))
+          if not m: sys.exit(f"upload failed {s0}")
+          path = m.group(0)
+          def ids(v): return [str(x.get("branchIntegrationId") or x.get("id")) if isinstance(x, dict) else str(x) for x in (v or [])]
+          ind = p.get("industry") or {}
+          price = p.get("originalPrice") if p.get("isHaveValidDiscount") and p.get("originalPrice") else p.get("price", 0)
+          b = {"arabicName": p.get("arabicName") or "", "englishName": p.get("englishName") or "", "arabicDescription": p.get("arabicDescription") or "",
+               "englishDescription": p.get("englishDescription") or p.get("englsihDescription") or "", "sku": p.get("sku"), "status": p.get("status", 2),
+               "quantity": p.get("quantity", 0) or 0, "maxQuantity": p.get("maxQuantity", 0) or 0, "integrationId": p.get("integrationId") or IID, "index": p.get("index", 0) or 0,
+               "hiddenBranches": ids(p.get("hiddenBranches")), "soldoutBranches": ids(p.get("soldOutBranches") or p.get("soldoutBranches")), "price": price, "taxType": p.get("taxType"),
+               "industryId": p.get("industryId") or (ind.get("id") if isinstance(ind, dict) else None), "returnable": bool(p.get("returnable", True)),
+               "images": [{"url": path}], "variantOptions": p.get("variantOptions") or [], "variants": p.get("varaints") or p.get("variants") or [],
+               "modifiers": p.get("productModifiers") or p.get("modifiers") or [], "DefaultImage": path, "Tax": p.get("tax", p.get("Tax")),
+               "IsProductLevelTax": bool(p.get("isProductLevelTax", True)), "ShouldUpdateVaraint": False, "ShouldUpdateVaraintOption": False}
+          s1, _ = call("PUT", f"/catalog/stores/{ST}/products/{IID}", json.dumps(b).encode(), {"Content-Type": "application/json"})
+          s2, q = one()
+          changed = [k for k in ("arabicName", "englishName", "sku", "price", "status") if q.get(k) != p.get(k)]
+          print("put", s1, "image_set", path.split("/")[-1] in str(q.get("defaultImage")), "changed", changed)
+          PY

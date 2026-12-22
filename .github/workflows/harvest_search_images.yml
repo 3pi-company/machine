@@ -1,0 +1,32 @@
+# بحث صور بالباركود (Serper) + استضافة على R2 بعد فحص الجودة/OCR (طلب المسؤول 2026-12-22). السجل: أعداد فقط.
+name: harvest-search-images
+on:
+  workflow_dispatch:
+    inputs:
+      list_path: { description: "ملف الباركودات داخل customers", default: "office/harvest/2026-12-22/not_found.txt" }
+      out_path: { description: "الناتج داخل customers", default: "office/harvest/2026-12-22/out_images_search.csv" }
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
+      CF_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      IN: ${{ inputs.list_path }}
+      OUTP: ${{ inputs.out_path }}
+    steps:
+      - run: |
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara >/dev/null
+          pip install -q boto3 pillow
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          python3 reference-master/tools/harvest/search_images.py "customers/$IN" cand.csv
+          python3 reference-master/tools/harvest/host_images.py cand.csv "customers/$OUTP" || true
+          cp cand.csv.report.json "customers/${OUTP}.report.json"
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add "$OUTP" "${OUTP}.report.json" && (git diff --cached --quiet || git commit -q -m "barcode search image harvest")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

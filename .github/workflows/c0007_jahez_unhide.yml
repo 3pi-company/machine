@@ -1,0 +1,76 @@
+# فتح إعلانات فيرا على جاهز (C-0007) من قايمة معتمدة: بيشيل الإخفاء والنفاد للفروع المحددة بس (اللي فيها رصيد). dry = قراءة فقط.
+name: c0007-jahez-unhide
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "dry أو apply", default: "dry" }
+      confirm: { description: "apply: اكتب UNHIDE", default: "" }
+      list: { description: "ملف القايمة داخل customers", default: "office/customers/C-0007/jahez_unhide_2026-12-22.json" }
+concurrency: { group: c0007-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  unhide:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      VERA_JAHEZ_TOKEN: ${{ secrets.VERA_JAHEZ_TOKEN }}
+      VERA_JAHEZ_STORE_ID: ${{ secrets.VERA_JAHEZ_STORE_ID }}
+      MODE: ${{ inputs.mode }}
+      CONFIRM: ${{ inputs.confirm }}
+      LIST: ${{ inputs.list }}
+    steps:
+      - run: |
+          for k in PUSH_TOKEN VERA_JAHEZ_TOKEN VERA_JAHEZ_STORE_ID; do eval v=\$$k; [ -n "$v" ] || { echo "ناقص سر: $k"; exit 1; }; done
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cust 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 - <<'PY'
+          import os, json, time, sys, urllib.request, urllib.error
+          T, ST = os.environ["VERA_JAHEZ_TOKEN"], os.environ["VERA_JAHEZ_STORE_ID"]
+          H = {"Authorization": f"Bearer {T}", "Accept": "application/json", "language": "ar", "User-Agent": "merchant-sync/1.0", "Content-Type": "application/json"}
+          def call(m, p, b=None):
+              time.sleep(2)
+              try:
+                  with urllib.request.urlopen(urllib.request.Request("https://api.pik.sa" + p, data=json.dumps(b).encode() if b is not None else None, method=m, headers=H), timeout=60) as r:
+                      t = r.read().decode("utf-8", "ignore"); return r.status, (json.loads(t) if t.strip()[:1] in "{[" else t)
+              except urllib.error.HTTPError as e: return e.code, ""
+          def rows(j):
+              if isinstance(j, dict): j = j.get("data", j.get("items", j))
+              if isinstance(j, dict): j = j.get("items", j.get("data", []))
+              return j if isinstance(j, list) else []
+          def ids(v):
+              return {str(x.get("branchIntegrationId") or x.get("branchId") or x.get("id")) if isinstance(x, dict) else str(x) for x in (v or [])}
+          def catalog():
+              cat, pg = {}, 1
+              while pg < 100:
+                  st, j = call("GET", f"/catalog/stores/{ST}/products?page={pg}&pageCount=100&search=")
+                  if st != 200: sys.exit(f"وقف عند قراءة الكتالوج {st}")
+                  r = rows(j)
+                  for p in r: cat[str(p.get("integrationId") or p.get("id"))] = p
+                  if len(r) < 100: break
+                  pg += 1
+              return cat
+          def state(p):
+              return ids(p.get("hiddenBranches")), ids(p.get("soldOutBranches") or p.get("soldoutBranches"))
+          items = json.load(open("cust/" + os.environ["LIST"], encoding="utf-8"))["items"]
+          cat = catalog()
+          todo = []
+          for it in items:
+              p = cat.get(it["id"])
+              if not p or p.get("status") != 2 or p.get("isHidden"): continue
+              h, s = state(p); b = set(it["open"])
+              if (h | s) & b: todo.append((it["id"], h - b, s - b, b))
+          print("list", len(items), "catalog", len(cat), "need_open", len(todo))
+          if os.environ["MODE"] != "apply" or os.environ["CONFIRM"] != "UNHIDE": sys.exit(0)
+          ok, bad = [], 0
+          for i, h, s, b in todo:
+              st, _ = call("POST", f"/catalog/stores/{ST}/products/{i}/configs", {"hiddenBranches": sorted(h), "soldoutBranches": sorted(s)})
+              if st in (401, 403, 429): print("stop", st); break
+              if 200 <= st < 300: ok.append((i, b))
+              else: bad += 1
+              if len(ok) == 0 and bad >= 3: print("stop: no success"); break
+          after = catalog()
+          still = sum(1 for i, b in ok if (state(after.get(i, {}))[0] | state(after.get(i, {}))[1]) & b)
+          print("sent_ok", len(ok), "failed", bad, "verified_open", len(ok) - still, "still_closed", still)
+          PY

@@ -28,7 +28,7 @@ jobs:
       MODE: ${{ inputs.mode || 'plan' }}
       DATA_DIR: ${{ github.workspace }}/db
       STATE_PATH: ${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/state.json
-      EXCL_PATH: ${{ github.workspace }}/customers/office/exclusions/temp_all_clients_review_2026-12-14.json
+      EXCL_PATH: ${{ github.workspace }}/customers/office/exclusions/temp_all_clients_review_2026-12-14.json,${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/hs_low_margin_excluded.json
       FREEZE_PATH: ${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/hs_frozen_skus.json
       OUT_DIR: ${{ github.workspace }}/out
     steps:

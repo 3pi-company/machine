@@ -7,4 +7,5 @@ jobs:
     runs-on: ubuntu-latest
     env: { K: "${{ secrets.SERPER_API_KEY }}" }
     steps:
-      - run: curl -s -H "X-API-KEY: $K" https://google.serper.dev/account
+      - run: |
+          curl -s -H "X-API-KEY: $K" https://google.serper.dev/account

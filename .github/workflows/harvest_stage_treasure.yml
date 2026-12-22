@@ -1,0 +1,29 @@
+# دمج كل حصاد المتاجر ورفعه مؤقتًا على R2 (مسار عشوائي) لاستيعابه في الكنز ثم حذفه (طلب المسؤول 2026-12-22). بيانات عامة فقط، بدون أسعار. السجل: أعداد فقط.
+name: harvest-stage-treasure
+on:
+  workflow_dispatch:
+    inputs:
+      key: { description: "مسار R2 العشوائي مثل _ingest/xxxx", required: true }
+      action: { description: "put أو delete", default: "put" }
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      EP: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      B: ${{ secrets.R2_BUCKET }}
+      KEY: ${{ inputs.key }}
+      ACTION: ${{ inputs.action }}
+    steps:
+      - run: |
+          set -e
+          case "$KEY" in _ingest/?*) ;; *) echo "bad key"; exit 1;; esac
+          if [ "$ACTION" = "delete" ]; then aws s3 rm "s3://$B/$KEY/" --recursive --endpoint-url "$EP" | wc -l; exit 0; fi
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd rm && python3 tools/harvest/merge_facts.py ../m.csv.gz | tail -1 && python3 tools/harvest/stage_chunks.py ../m.csv.gz ../ch 5000
+          aws s3 cp ../ch "s3://$B/$KEY/" --recursive --content-type application/json --endpoint-url "$EP" >/dev/null && echo uploaded

@@ -1,0 +1,10 @@
+# رصيد Serper المتبقي (بدون كشف المفتاح). السجل: الرقم فقط.
+name: serper-balance
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    env: { K: "${{ secrets.SERPER_API_KEY }}" }
+    steps:
+      - run: curl -s -H "X-API-KEY: $K" https://google.serper.dev/account

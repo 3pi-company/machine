@@ -1,0 +1,41 @@
+# تجربة واحدة: هل الـPartner API بيضيف صنف جديد على هنجر (صنف واحد مقفول active=false). يدوي فقط. السجل العام حالة الطلب بس.
+name: ali-hs-try-add
+on:
+  workflow_dispatch:
+    inputs:
+      sku: { required: true }
+      barcode: { required: true }
+      price: { required: true }
+      confirm: { description: "TRY-ADD", required: true }
+concurrency: { group: ali-hs, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  try:
+    if: inputs.confirm == 'TRY-ADD'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0001_HUNGERSTATION_CLIENT_NAME: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CLIENT_NAME }}
+      CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET }}
+      CLIENT_C0001_HUNGERSTATION_CHAIN_ID: ${{ secrets.CLIENT_C0001_HUNGERSTATION_CHAIN_ID }}
+      CLIENT_C0001_HUNGERSTATION_VENDOR_ID: ${{ secrets.CLIENT_C0001_HUNGERSTATION_VENDOR_ID }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      STATE_PATH: ${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/state.json
+      OUT_DIR: ${{ github.workspace }}/out
+      IN_SKU: ${{ inputs.sku }}
+      IN_BC: ${{ inputs.barcode }}
+      IN_PRICE: ${{ inputs.price }}
+    steps:
+      - run: |
+          pip install -q requests
+          set -e
+          for k in PUSH_TOKEN CLIENT_C0001_HUNGERSTATION_CLIENT_NAME CLIENT_C0001_HUNGERSTATION_CLIENT_SECRET CLIENT_C0001_HUNGERSTATION_CHAIN_ID CLIENT_C0001_HUNGERSTATION_VENDOR_ID; do echo "::add-mask::${!k}"; done
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          export ITEM=$(python3 -c 'import json,os;print(json.dumps({"sku":os.environ["IN_SKU"],"barcodes":[os.environ["IN_BC"]],"price":float(os.environ["IN_PRICE"]),"active":False,"maximum_sales_quantity":1}))')
+          python3 reference-master/tools/hs_sync/hs_try_add.py
+          cp out/hs_try_add.json customers/office/customers/C-0001/hungerstation/hs_try_add_latest.json
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/customers/C-0001/hungerstation && git commit -q -m "rashidi hs try add"
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

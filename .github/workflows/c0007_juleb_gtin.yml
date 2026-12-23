@@ -1,0 +1,47 @@
+# قراءة فقط من جوليب فيرا (طلب المسؤول 23-12: أصناف ظاهر لها GTIN في جوليب وناقصة في بياناتنا): دخول واحد ثم fields_get ثم search_read على دفعات. وقف عند أول خطأ. السجل: أعداد فقط.
+name: c0007-juleb-gtin
+on: { workflow_dispatch: {} }
+concurrency: { group: c0007-juleb-read, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  read:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      U: ${{ secrets.JULEB_URL_VERA }}
+      DB: ${{ secrets.JULEB_DB_VERA }}
+      L: ${{ secrets.JULEB_USER_VERA }}
+      P: ${{ secrets.JULEB_PASS_VERA }}
+    steps:
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cust 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 - <<'PY'
+          import os, json, time, sys, urllib.request, http.cookiejar
+          base = os.environ["U"].rstrip("/")
+          op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+          def rpc(path, params):
+              time.sleep(3)
+              r = op.open(urllib.request.Request(base + path, data=json.dumps({"jsonrpc": "2.0", "method": "call", "params": params}).encode(), headers={"Content-Type": "application/json"}), timeout=120)
+              j = json.loads(r.read())
+              if "error" in j: sys.exit("rpc error " + str(j["error"].get("data", {}).get("name", ""))[:80])
+              return j["result"]
+          if not rpc("/web/session/authenticate", {"db": os.environ["DB"], "login": os.environ["L"], "password": os.environ["P"]}).get("uid"): sys.exit("login failed")
+          def kw(method, args, kwargs): return rpc("/web/dataset/call_kw", {"model": "product.product", "method": method, "args": args, "kwargs": kwargs})
+          F = kw("fields_get", [], {"attributes": ["type", "string"]})
+          g = [f for f, v in F.items() if ("gtin" in f.lower() or "barcode" in f.lower()) and v["type"] in ("char", "text")]
+          print("fields", g)
+          rows, off = [], 0
+          while off < 30000:
+              b = kw("search_read", [[["active", "=", True]]], {"fields": ["default_code"] + g, "limit": 4000, "offset": off, "order": "id"})
+              rows += b
+              if len(b) < 4000: break
+              off += 4000
+          print("rows", len(rows), "with_any", sum(1 for r in rows if any(r.get(f) for f in g)))
+          json.dump({"fields": g, "rows": [{"code": r.get("default_code"), **{f: r.get(f) or "" for f in g}} for r in rows]}, open("cust/office/customers/C-0007/juleb_gtin_2026-12-23.json", "w"), ensure_ascii=False)
+          PY
+          cd cust && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/customers/C-0007 && git commit -qm "vera juleb gtin read"
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

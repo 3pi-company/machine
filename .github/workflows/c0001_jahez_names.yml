@@ -1,0 +1,41 @@
+# تعديل الاسم العربي على جاهز لقايمة معتمدة (يدوي). السجل العام أعداد فقط.
+name: c0001-jahez-names
+on:
+  workflow_dispatch:
+    inputs:
+      list: { description: "مسار القايمة في ريبو customers", required: true }
+      mode: { description: "dry | write", default: "dry" }
+      limit: { description: "0 = الكل", default: "0" }
+concurrency: { group: c0001-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  names:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0001_JAHEZ_TOKEN: ${{ secrets.CLIENT_C0001_JAHEZ_TOKEN }}
+      CLIENT_C0001_JAHEZ_STORE_ID: ${{ secrets.CLIENT_C0001_JAHEZ_STORE_ID }}
+      MODE: ${{ inputs.mode }}
+      LIMIT: ${{ inputs.limit }}
+      IN_LIST: ${{ inputs.list }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          set -e
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          cl() { git -c http.extraHeader="$H" clone -q --depth 1 --branch "$2" https://github.com/3pi-company/$1.git "$3" 2>/dev/null; }
+          cl c0001-dashboard main code; cl c0001-dashboard data db; cl customers main customers
+          cp code/tools_jahez_names.py code/_names.py
+          set +e
+          cd code && LIST="../customers/$IN_LIST" CATALOG=../db/data/jahez/catalog.json python _names.py >../run.out 2>../run.err; rc=$?
+          cd .. && tail -n 1 run.out | cut -c1-400; [ $rc -eq 0 ] || echo "exit $rc"
+          if [ -f code/out/jahez_names.json ]; then
+            cp code/out/jahez_names.json customers/office/customers/C-0001/jahez_names_report.json
+            cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add office/customers/C-0001/jahez_names_report.json && git commit -q -m "jahez names report" || true
+            for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done
+          fi
+          exit $rc

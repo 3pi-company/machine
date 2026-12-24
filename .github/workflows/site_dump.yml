@@ -3,7 +3,7 @@ name: site-dump
 on:
   workflow_dispatch:
     inputs:
-      sites: { description: "مواقع مفصولة بفواصل", default: "khobraamed.sa,adamonline.com,ozone-pharmacy.com,pmc.qa,alhabibpharmacy.com" }
+      sites: { description: "مواقع مفصولة بفواصل", default: "khobraamed.sa,adamonline.com" }
 permissions: { contents: read }
 jobs:
   plan:

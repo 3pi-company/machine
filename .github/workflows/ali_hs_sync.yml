@@ -30,6 +30,7 @@ jobs:
       STATE_PATH: ${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/state.json
       EXCL_PATH: ${{ github.workspace }}/customers/office/exclusions/temp_all_clients_review_2026-12-14.json,${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/hs_low_margin_excluded.json,${{ github.workspace }}/customers/office/exclusions/rx_all_clients.json,${{ github.workspace }}/customers/office/exclusions/antibiotics_all_clients.json,${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/hs_closed_manual.json
       FREEZE_PATH: ${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/hs_frozen_skus.json
+      HOLD_PRICE_PATH: ${{ github.workspace }}/customers/office/customers/C-0001/hungerstation/hs_offer_skus.json
       OUT_DIR: ${{ github.workspace }}/out
     steps:
       - run: |

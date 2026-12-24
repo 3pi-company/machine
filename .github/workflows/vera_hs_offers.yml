@@ -34,7 +34,7 @@ jobs:
           if [ "$MODE" != "plan" ]; then
             for pair in 149439:R 174067:N; do
               v=${pair%:*}
-              PLAN="customers/$D/plan_$v.json" OUT_DIR="customers/$D/$v" ONLY_VENDOR=$v NAME="Vera offers 24-31Dec ${pair#*:}" BATCH=500 GAP=300 \
+              PLAN="customers/$D/plan_$v.json" OUT_DIR="customers/$D/$v" ONLY_VENDOR=$v NAME="Vera offers Dec-Jan ${pair#*:}" BATCH=500 GAP=300 \
                 python3 reference-master/tools/hs_sync/hs_offers_portal.py 2>err.txt || echo "failed: $(tail -n 1 err.txt | cut -c1-80 | tr -dc 'A-Za-z0-9_ :.')"
               grep -q '"stopped"' "customers/$D/$v/offers_$MODE.json" && break || true
               sleep 60

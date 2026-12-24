@@ -34,9 +34,12 @@ jobs:
           if [ "$MODE" != "plan" ]; then
             for pair in 149439:R 174067:N; do
               v=${pair%:*}
-              PLAN="customers/$D/plan_$v.json" OUT_DIR="customers/$D/$v" ONLY_VENDOR=$v NAME="Vera offers Dec-Jan ${pair#*:}" BATCH=500 GAP=300 \
+              PLAN="customers/$D/plan_$v.json" OUT_DIR="customers/$D/$v" ONLY_VENDOR=$v NAME="Vera offers Dec-Jan ${pair#*:}" BATCH=0 \
                 python3 reference-master/tools/hs_sync/hs_offers_portal.py 2>err.txt || echo "failed: $(tail -n 1 err.txt | cut -c1-80 | tr -dc 'A-Za-z0-9_ :.')"
-              grep -q '"stopped"' "customers/$D/$v/offers_$MODE.json" && break || true
+              F="customers/$D/$v/offers_$MODE.json"
+              grep -q '"stopped"' "$F" 2>/dev/null && break
+              # قاعدة حجاج: طلب واحد للفرع، وأي فشل يوقف الفرع التاني
+              if [ "$MODE" = create ] && ! grep -q '"campaignId": "' "$F" 2>/dev/null; then echo "stopped: first branch not created"; break; fi
               sleep 60
             done
           fi

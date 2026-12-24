@@ -1,0 +1,24 @@
+# تسجيل مشاكل جودة من ملف في ريبو خاص. يدوي. السجل أعداد بس.
+name: ingest-quality
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "مسار ملف المشاكل داخل الريبو الخاص", required: true }
+permissions: { contents: read }
+concurrency: { group: treasure-quality, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      F: ${{ inputs.file }}
+    steps:
+      - run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed: $r"; exit 1; }; done
+          if ! python3 reference-master/tools/ingest_quality_issues.py "customers/$F" > out.txt 2>err.txt; then echo "ingest failed: $(grep -o 'رفض [0-9]*' err.txt | head -1)"; exit 1; fi
+          tail -1 out.txt

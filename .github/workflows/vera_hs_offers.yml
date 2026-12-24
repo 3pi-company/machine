@@ -1,0 +1,45 @@
+# عروض هنجر لفيرا بتوكن جلسة البوابة (اعتماد العميل 2026-12-24). يدوي فقط. السجل العام أعداد بس.
+name: vera-hs-offers
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "plan | status | validate | create", default: "plan" }
+      confirm: { default: "" }
+concurrency: { group: vera-hs-offers, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  offers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      TOKEN: ${{ secrets.VERA_HUNGER_TOKEN }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      MODE: ${{ inputs.mode }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - run: |
+          set -e
+          pip install -q requests openpyxl
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>/dev/null; done
+          REPO=$(python3 -c 'import os,re;print(next(r for r in re.split(r"[,\s]+",os.environ["PERSONAL_REPOS"]) if r.endswith("/juleb-daily-report")))')
+          echo "::add-mask::$PERSONAL_RO_TOKEN"
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          D=office/customers/C-0007/hs_offers_2026-12-24
+          XLSX="customers/office/customers/C-0007/خطة_عروض_فيرا_ربح15_2026-12-24.xlsx" CACHE_DIR=jdr/data/hs_catalog_cache PLAN_DIR="customers/$D" \
+            python3 reference-master/tools/hs_sync/vera_offers_plan.py 2>err.txt || { echo "plan failed: $(tail -n 1 err.txt | cut -c1-80 | tr -dc 'A-Za-z0-9_ :.')"; exit 1; }
+          if [ "$MODE" != "plan" ]; then
+            for pair in 149439:R 174067:N; do
+              v=${pair%:*}
+              PLAN="customers/$D/plan_$v.json" OUT_DIR="customers/$D/$v" ONLY_VENDOR=$v NAME="Vera offers 24-31Dec ${pair#*:}" BATCH=500 GAP=300 \
+                python3 reference-master/tools/hs_sync/hs_offers_portal.py 2>err.txt || echo "failed: $(tail -n 1 err.txt | cut -c1-80 | tr -dc 'A-Za-z0-9_ :.')"
+              grep -q '"stopped"' "customers/$D/$v/offers_$MODE.json" && break || true
+              sleep 60
+            done
+          fi
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add "$D" && git commit -q -m "vera hs offers $MODE" || true
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

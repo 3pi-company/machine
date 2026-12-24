@@ -1,0 +1,30 @@
+# تغذية كنز الماستر من ملف في ريبو خاص (باركود+أسماء+تصنيف فقط). يدوي. السجل العام: أعداد بس.
+name: ingest-source
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "مسار الملف داخل الريبو الخاص (من غير أي اسم عميل)", required: true }
+      label: { description: "تسمية المصدر بهوية مخفية", required: true }
+      kind: { description: "client_master|supplier_list|platform|manual", default: "supplier_list" }
+      trust: { description: "0-3", default: "2" }
+permissions: { contents: read }
+concurrency: { group: treasure-ingest, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      F: ${{ inputs.file }}
+      LABEL: ${{ inputs.label }}
+      KIND: ${{ inputs.kind }}
+      TRUST: ${{ inputs.trust }}
+    steps:
+      - run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed: $r"; exit 1; }; done
+          if ! python3 reference-master/tools/ingest_source.py "customers/$F" "$LABEL" "$KIND" "$TRUST" > out.txt 2>err.txt; then echo "ingest failed: $(grep -o 'رفض [0-9]*' err.txt | head -1)"; exit 1; fi
+          tail -1 out.txt

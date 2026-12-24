@@ -1,0 +1,41 @@
+# سحب كامل لمتاجر عامة (قراءة فقط) وحفظه في reference-master (خاص). يدوي. السجل: أعداد فقط. الآلية: tools/scrape/README.md
+name: site-dump
+on:
+  workflow_dispatch:
+    inputs:
+      sites: { description: "مواقع مفصولة بفواصل", default: "khobraamed.sa,adamonline.com,ozone-pharmacy.com,pmc.qa,alhabibpharmacy.com" }
+permissions: { contents: read }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { sites: "${{ steps.p.outputs.sites }}" }
+    env: { SITES: "${{ inputs.sites }}" }
+    steps:
+      - id: p
+        run: python3 -c 'import os,json;print("sites="+json.dumps([s.strip() for s in os.environ["SITES"].split(",") if s.strip()]))' >> "$GITHUB_OUTPUT"
+  dump:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix: { site: "${{ fromJSON(needs.plan.outputs.sites) }}" }
+    concurrency: { group: "site-dump-${{ matrix.site }}", cancel-in-progress: false }
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SITE: ${{ matrix.site }}
+    steps:
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          cd rm && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          end=$((SECONDS+19800))
+          while [ $SECONDS -lt $end ]; do
+            rc=0; python3 tools/scrape/site_dump.py "$SITE" scrape/data 300 2>err.txt || rc=$?
+            [ -s err.txt ] && { echo "tool error: $(tail -1 err.txt | cut -c1-120)"; }
+            git add scrape/data 2>/dev/null
+            git diff --cached --quiet || git commit -q -m "site dump $SITE"
+            for i in 1 2 3 4 5 6; do git -c http.extraHeader="$H" push -q origin HEAD:main >/dev/null 2>&1 && break; git -c http.extraHeader="$H" pull -q --rebase origin main >/dev/null 2>&1; sleep $((RANDOM%10+1)); done
+            [ $rc -eq 0 ] || break
+          done
+          [ $rc -eq 1 ] && exit 1 || exit 0

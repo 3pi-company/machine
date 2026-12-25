@@ -1,0 +1,40 @@
+# يشيل من ملف مرشحين صور أي باركود عليه بلاغ block مفتوح في t_quality_issues. السجل: أعداد فقط.
+name: filter-blocked
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "csv داخل customers فيه عمود barcode", required: true }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      F: ${{ inputs.file }}
+    steps:
+      - run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git c >/dev/null 2>&1
+          python3 - <<'PY'
+          import os, csv, json, urllib.request
+          K = os.environ["KEY"]; H = {"apikey": K, "User-Agent": "3pi"}
+          if K.startswith("eyJ"): H["Authorization"] = "Bearer " + K
+          bad, off = set(), 0
+          while True:
+              u = f"https://zqutsqofpmmdoaroahuc.supabase.co/rest/v1/t_quality_issues?select=barcode_norm&severity=eq.block&status=eq.open&order=issue_id&limit=1000&offset={off}"
+              r = json.loads(urllib.request.urlopen(urllib.request.Request(u, headers=H), timeout=120).read())
+              bad |= {str(x["barcode_norm"]).lstrip("0") for x in r}
+              if len(r) < 1000: break
+              off += 1000
+          p = "c/" + os.environ["F"]
+          rows = list(csv.DictReader(open(p, encoding="utf-8")))
+          keep = [x for x in rows if x["barcode"].lstrip("0") not in bad]
+          w = csv.DictWriter(open(p, "w", encoding="utf-8", newline=""), rows[0].keys()); w.writeheader(); w.writerows(keep)
+          print("candidates", len(rows), "removed", len(rows) - len(keep), "blocked_total", len(bad))
+          PY
+          cd c && git config user.name office-bot && git config user.email bot@users.noreply.github.com && git add -A && { git diff --cached --quiet || git commit -qm "filter blocked candidates"; }
+          git -c http.extraHeader="$H" pull -q --rebase && git -c http.extraHeader="$H" push -q

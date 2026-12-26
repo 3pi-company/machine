@@ -1,0 +1,55 @@
+# ملف صغير لتبويبي Audit Control (خصم النقاط، وصفتي ناقصة البيانات) من مخزن الفواتير الموجود في doom-data. قراءة ملفات بس: صفر اتصال بجوليب أو المنصات. السجل أعداد فقط.
+name: doom-audit-extra
+on: { workflow_dispatch: {}, schedule: [{ cron: "40 4 * * *" }] }
+concurrency: { group: doom-audit-extra, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+    steps:
+      - run: |
+          HD="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 - <<'PY'
+          import json, re, datetime
+          R = "dd/data/"
+          J = lambda f: json.load(open(R + f, encoding="utf-8"))
+          S = J("rest_store/pos_store.json")
+          names = {}
+          for f, k in (("cache/profit_ratio_archive.json", "orders"), ("cache/profit_ratio_cur.json", "orders"), ("cache/daily_sales.json", "orders")):
+              for o in J(f).get(k, []):
+                  names[str(o["oid"])] = o.get("ph")
+          for d in J("live/live_days.json").get("days", {}).values():
+              for o in d.get("orders", []):
+                  names[str(o["oid"])] = o.get("ph")
+          one = lambda v: v[0] if isinstance(v, list) else v
+          BR = {1: 1, 8: 2, 9: 3, 10: 4}
+          NID, RX = re.compile(r"\b[12]\d{9}\b"), re.compile(r"\b[A-Za-z]\d{7}\b")
+          points, was = [], []
+          for oid, o in S["orders"].items():
+              if o.get("state") == "cancel":
+                  continue
+              pays = [str((S["methods"].get(str(one(p.get("payment_method_id")))) or {}).get("name") or "") for p in S["pays"].get(oid, [])]
+              low = ", ".join(pays).lower()
+              a = o.get("audit") or {}
+              t = datetime.datetime.fromisoformat(o["date_order"][:19].replace(" ", "T")) + datetime.timedelta(hours=3)
+              row = {"d": t.date().isoformat(), "t": t.strftime("%H:%M"), "b": BR.get(one(o.get("company_id"))), "ph": names.get(oid) or "—", "ref": o.get("name"), "v": round(o.get("amount_total") or 0, 2), "pay": ", ".join(sorted(set(pays))) or "-"}
+              if (a.get("redeem_loyalty_points") or 0) and o.get("state") in ("paid", "done", "invoiced"):
+                  points.append({**row, "points": a["redeem_loyalty_points"]})
+              if (o.get("amount_total") or 0) > 0 and re.search("wasfaty|وصفتي", low) and not re.search("hunger|jahez|pik|chefz|keeta|ninja|takaful|تكافل|جاهز|هنجر", low):
+                  note = re.sub(r"<[^>]+>", " ", str(o.get("note") or "")).strip()
+                  miss = " + ".join(x for x, ok in (("رقم الهوية", NID.search(note)), ("رقم الوصفة", RX.search(note))) if not ok)
+                  if miss:   # الملاحظة بتتعرض للناقص بس، وأرقامها الطويلة متغطية
+                      was.append({**row, "miss": miss, "note": re.sub(r"\d{4,}", lambda m: m.group()[:2] + "•" * (len(m.group()) - 4) + m.group()[-2:] if len(m.group()) > 4 else "••••", note)[:120]})
+                  else:
+                      was.append({"d": row["d"], "b": row["b"], "ph": row["ph"], "miss": ""})
+          out = {"generated_at": datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z", "complete_from": S.get("complete_from"), "points": points, "wasfaty": was}
+          json.dump(out, open(R + "juleb_reports/doom_audit_extra.json", "w", encoding="utf-8"), ensure_ascii=False)
+          print("points", len(points), "wasfaty", len(was), "missing", sum(1 for x in was if x["miss"]), "noname", sum(1 for x in points + was if x["ph"] == "—"))
+          PY
+          cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add data/juleb_reports/doom_audit_extra.json && (git diff --cached --quiet && echo nochange || git commit -q -m "audit extra")
+          for i in 1 2 3; do git -c http.extraHeader="$HD" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$HD" pull -q --rebase origin main; done; echo published

@@ -1,0 +1,37 @@
+# الجرد التجريبي لدوم 4 (صفحة 3pi-jard): يحدث رصيد وسعر الصفحة ويحسب فروق العد من سحب الرصيد والمبيعات المحفوظ (قراءة فقط، صفر طلبات على جوليب).
+# السجل العام: اعداد بس. التقرير في ريبو customers الخاص office/doom/jard_test/. بيقف لوحده بعد 2027-01-15.
+name: jard-report
+on:
+  schedule:
+    - cron: "11,41 4-21 * * *"
+  workflow_dispatch:
+concurrency: { group: jard-report, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Refresh and compute
+        run: |
+          set -e
+          [ "$(date -u +%F)" \< "2027-01-16" ] || { echo "trial window over"; exit 0; }
+          echo "::add-mask::$PUSH_TOKEN"; echo "::add-mask::$CF_API_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${H##* }"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm
+          git -c http.extraHeader="$H" clone -q --depth 300 --filter=blob:none --no-checkout https://github.com/3pi-company/doom-data.git dd
+          cd dd && git config http.extraHeader "$H" && git sparse-checkout set --no-cone /data/products.json /data/stock_balance.json /data/pos_sales/ && git checkout -q && cd ..
+          python3 rm/tools/jard_report.py dd out 2>&1 | grep -viE "bearer|https" | tail -8
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu
+          mkdir -p cu/office/doom/jard_test && cp out/*.csv cu/office/doom/jard_test/
+          cd cu && git add office/doom/jard_test
+          git diff --cached --quiet && { echo "report unchanged"; exit 0; }
+          git -c user.name=3pi -c user.email=3pi-company@users.noreply.github.com commit -qm "جرد دوم 4 التجريبي: تحديث التقرير"
+          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase && git -c http.extraHeader="$H" push -q && { echo "report saved"; break; }; sleep 10; done

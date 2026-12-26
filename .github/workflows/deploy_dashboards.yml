@@ -6,7 +6,7 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | clients | worker | worker_status | demo | hidden | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | clients | jard | worker | worker_status | demo | hidden | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -70,6 +70,16 @@ jobs:
           python3 tools/deploy_clients.py setup 2>&1 | grep -viE "token|bearer" | tail -8
           cd clients_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-clients --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
           cd .. && python3 tools/deploy_clients.py domain 2>&1 | grep -viE "token|bearer" | tail -14
+      - name: Jard (الجرد التجريبي 3pi-jard - لينك سري، مفيش بيانات في الملفات الثابتة)
+        if: ${{ inputs.target == 'jard' }}
+        working-directory: rm
+        run: |
+          set -o pipefail
+          node --check jard_cf/public/jard.js && node --check jard_cf/public/mgr.js
+          python3 tools/jard_setup.py setup 2>&1 | grep -viE "bearer|https" | tail -8
+          cp -r clients_cf/public/scanlib jard_cf/public/
+          cd jard_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-jard --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer|https" | tail -6
+          cd .. && python3 tools/jard_setup.py link 2>&1 | grep -viE "bearer|https" | tail -4
       - name: Hidden (البورد الخفي 3pi-hidden - مقفول لحد ما باسورد HIDDEN_BOARD_PASSWORD يتضاف)
         if: ${{ inputs.target == 'hidden' }}
         working-directory: rm

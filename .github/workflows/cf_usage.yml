@@ -1,0 +1,29 @@
+# استهلاك Cloudflare مقابل الحدود (قراءة فقط). النتيجة في ريبو customers الخاص office/infra/، والسجل العام حالات بس.
+name: cf-usage
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Usage
+        run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"; echo "::add-mask::$CF_API_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${H##* }"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm
+          git -c http.extraHeader="$H" clone -q --depth 1 --filter=blob:none https://github.com/3pi-company/customers.git cu
+          mkdir -p cu/office/infra
+          python3 rm/tools/cf_usage.py cu/office/infra/cf_usage.json 2>&1 | grep -viE "bearer|https" | tail -5
+          cd cu && git add office/infra
+          git -c user.name=3pi -c user.email=3pi-company@users.noreply.github.com commit -qm "استهلاك Cloudflare" || exit 0
+          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase && git -c http.extraHeader="$H" push -q && break; sleep 10; done

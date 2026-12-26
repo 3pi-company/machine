@@ -23,6 +23,8 @@ jobs:
       REPORT_ID: 6a997978c252d74ed72dad59
       OUT_NAME: vendor_receipts_details
       DAYS: '2'
+      START: '2026-12-25'
+      END: '2026-12-27'
       WAIT_S: '300'
       FILTERS_JSON: '[]'
       ADDITIONAL_JSON: '[]'

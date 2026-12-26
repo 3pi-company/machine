@@ -3,7 +3,7 @@
 name: jard-report
 on:
   schedule:
-    - cron: "11,41 4-21 * * *"
+    - cron: "11,41 * * * *"
   workflow_dispatch:
 concurrency: { group: jard-report, cancel-in-progress: false }
 permissions: { contents: read }

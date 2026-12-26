@@ -1,0 +1,49 @@
+# تغيير صور أصناف على جاهز لقايمة معتمدة (يدوي). السجل العام أعداد فقط.
+name: c0001-jahez-image
+on:
+  workflow_dispatch:
+    inputs:
+      list: { description: "مسار القايمة في ريبو customers", required: true }
+concurrency: { group: c0001-jahez, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  images:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      CLIENT_C0001_JAHEZ_TOKEN: ${{ secrets.CLIENT_C0001_JAHEZ_TOKEN }}
+      CLIENT_C0001_JAHEZ_STORE_ID: ${{ secrets.CLIENT_C0001_JAHEZ_STORE_ID }}
+      IN_LIST: ${{ inputs.list }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          set -e
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          cl() { git -c http.extraHeader="$H" clone -q --depth 1 --branch "$2" https://github.com/3pi-company/$1.git "$3" 2>/dev/null; }
+          cl c0001-dashboard main code; cl c0001-dashboard data db; cl customers main customers
+          cat > run.py <<'PY'
+          import json, os, subprocess, sys, time
+          rep = []
+          for it in json.load(open("customers/" + os.environ["IN_LIST"], encoding="utf-8"))["items"]:
+              env = dict(os.environ, SKU=it["sku"], IMG=it["img"], CONFIRM="FIX-IMAGE", MODE="url")
+              p = subprocess.run([sys.executable, "code/jahez_image_fix.py", "db/data/jahez/catalog.json"], env=env, capture_output=True, text=True)
+              try: r = json.loads(p.stdout.strip().split("\n")[-1])
+              except Exception: r = {"sku": it["sku"], "error": (p.stdout + p.stderr)[-300:]}
+              r["ok"] = p.returncode == 0; rep.append(r)
+              if not r["ok"]: break
+              time.sleep(5)
+          json.dump(rep, open("report.json", "w"), ensure_ascii=False, indent=1)
+          print(json.dumps({"n": len(rep), "ok": sum(x["ok"] for x in rep)}))
+          sys.exit(0 if all(x["ok"] for x in rep) else 1)
+          PY
+          set +e; python run.py; rc=$?; set -e
+          if [ -f report.json ]; then
+            cp report.json customers/office/customers/C-0001/jahez_image_fix_report.json
+            cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add office/customers/C-0001/jahez_image_fix_report.json && git commit -q -m "jahez image report" || true
+            for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done
+          fi
+          exit $rc

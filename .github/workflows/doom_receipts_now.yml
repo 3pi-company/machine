@@ -23,8 +23,6 @@ jobs:
       REPORT_ID: 6a997978c252d74ed72dad59
       OUT_NAME: vendor_receipts_details
       DAYS: '2'
-      START: '2026-12-25'
-      END: '2026-12-27'
       WAIT_S: '300'
       FILTERS_JSON: '[]'
       ADDITIONAL_JSON: '[]'
@@ -37,6 +35,7 @@ jobs:
           REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
           git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
           cd jdr && pip install -q requests openpyxl pandas numpy
+          export START=$(TZ=Asia/Riyadh date -d '-2 day' +%F) END=$(TZ=Asia/Riyadh date +%F)
           rm -f data/juleb_reports/vendor_receipts_details.json data/juleb_api/reporting_client_result.json
           set +e; python juleb_reporting_client.py > ../v.out 2>&1; echo "exit=$?"; set -e
           python3 - <<'PY'

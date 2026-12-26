@@ -42,7 +42,7 @@ jobs:
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
           mkdir -p customers/office/customers/C-0001/hungerstation
           python3 reference-master/tools/hs_sync/hs_client_sync.py
-          R=$(python3 -c "import json;print(json.load(open('out/ali_hs_sync.json')).get('result',''))" 2>/dev/null); case "$R" in put_failed*|put_exception*|aborted*|token_failed|catalog_read_failed) python3 reference-master/tools/notify/tg_send.py --channel office --text "تنبيه هنجر الرشيدي: $R" || true;; esac
+          R=$(python3 -c "import json;print(json.load(open('out/ali_hs_sync.json')).get('result',''))" 2>/dev/null); case "$R" in put_failed*|put_exception*|aborted*|token_failed|catalog_read_failed) python3 reference-master/tools/notify/tg_send.py --channel office --text "تنبيه هنجر C-0001: $R" || true;; esac
           cp out/ali_hs_sync.json customers/office/customers/C-0001/hungerstation/ali_hs_sync_latest.json 2>/dev/null || true
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           python3 reference-master/tools/hs_sync/publish_sync_status.py c0001_hungerstation out/ali_hs_sync.json dd/data/health/platform_sync.json 30 || true

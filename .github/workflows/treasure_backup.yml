@@ -37,6 +37,6 @@ jobs:
           pip install -q boto3
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
-          git clone -q --depth 1 https://github.com/3pi-company/catalog-images.git ci 2>&1 | tail -1 || true
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/catalog-images.git ci 2>&1 | tail -1 || true
           cd rm && python3 tools/treasure_backup.py 2>&1 | tail -15
           [ -f out/treasure_backup_result.json ] && python3 -c "import json;d=json.load(open('out/treasure_backup_result.json'));print({k:v for k,v in d.items() if not isinstance(v,(dict,list))})" || true

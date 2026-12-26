@@ -68,7 +68,7 @@ jobs:
               t = tx.get(bool(x["tax"])) or tx.get(True) or {}
               body = {"sku": str(x["sku"]), "arabicName": x["ar"][:120], "englishName": (x.get("en") or x["ar"])[:120], "arabicDescription": "", "englishDescription": "",
                       "price": round(float(x["price"]), 2), "status": 2, "quantity": 0, "maxQuantity": 0,
-                      "taxType": t.get("taxType", 211), "Tax": float(t.get("tax") or (15 if x["tax"] else 0)), "IsProductLevelTax": bool(t.get("isProductLevelTax", True)),
+                      "taxType": t.get("taxType", 211), "Tax": 15.0 if x["tax"] else 0.0, "IsProductLevelTax": bool(t.get("isProductLevelTax", True)),
                       "returnable": True, "index": 15, "images": [{"url": x["img_url"]}], "DefaultImage": x["img_url"], "variantOptions": [], "variants": [], "modifiers": []}
               st, j = call("POST", f"/catalog/stores/{ST}/products", body)
               if st in (401, 403, 429): out["stopped"] = st; break

@@ -32,6 +32,8 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          # تجميد الشهور المقفولة من كاش البروفيت والفئات (الكاش المتحرك 62 يوم بس): commit منفصل علشان ما يتأثرش بفشل السحب
+          if python3 rm/tools/freeze_months.py dd; then (cd dd && git add data/frozen 2>/dev/null && ! git diff --cached --quiet && git -c user.name=3pi -c user.email=3pi-company@users.noreply.github.com commit -q -m "frozen closed months" && { git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null || { git -c http.extraHeader="$H" pull -q --rebase origin main && git -c http.extraHeader="$H" push -q origin HEAD:main; }; }) || true; fi
           mkdir -p dd/data/fin out
           CUR=$(date -u +%Y-%m)
           MONTHS=""; M=2026-01

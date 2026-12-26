@@ -1,0 +1,33 @@
+# أحدث لقطة رصيد ومشتريات دوم من ريبو الحساب الشخصي (قراءة ملفات بس، صفر طلبات لجوليب أو المنصات) ← ريبو customers الخاص. السجل أوقات وأعداد فقط.
+name: doom-stock-fresh
+on: { workflow_dispatch: {} }
+concurrency: { group: doom-stock-fresh, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - run: |
+          set -e
+          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          D=cu/office/doom/shadow/fresh && mkdir -p $D
+          for f in data/stock_balance.json data/purchase_receipts.json doom_trial_report/data_cache/purchase_receipts.json; do
+            if [ -f "jdr/$f" ]; then cp "jdr/$f" "$D/$(basename $f)"; fi
+          done
+          python3 - <<'PY'
+          import json, glob
+          for f in sorted(glob.glob("cu/office/doom/shadow/fresh/*.json")):
+              d = json.load(open(f))
+              print(f.split("/")[-1], "generated_at", d.get("generated_at"), "rows", len(d.get("balance") or d.get("rows") or []))
+          PY
+          cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/doom/shadow/fresh && (git diff --cached --quiet && echo nochange || git commit -q -m "doom stock fresh")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done; echo published

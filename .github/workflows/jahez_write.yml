@@ -1,8 +1,9 @@
-# كتابة جاهز دوم من المكتب (القطع). يدوي بس، ومقفولة إلا لو ملف _office/JAHEZ_WRITE موجود في doom-ops
+# كتابة جاهز دوم من المكتب (القطع). بتشتغل بعد تشغيلة المكتب أو يدوي، ومقفولة إلا لو ملف _office/JAHEZ_WRITE موجود في doom-ops
 # (بعد ما الطرف التاني يقف كتابة جاهز ويأكد). السجل العام: أعداد بس.
 name: jahez-write
 on:
   workflow_dispatch: {}
+  workflow_run: { workflows: ["office-data"], types: [completed] }   # بعد كل سحب (رصيد طازج)، ومقفولة من غير ملف العلامة
 concurrency:
   group: jahez-write
   cancel-in-progress: false
@@ -43,5 +44,5 @@ jobs:
           cd repo; git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com
           for f in _office/jz_write_state.json data/jahez_sync.json data/jahez_cache data/jahez_compensation_audit.json data/health/office_jz_write.log; do [ -e "$f" ] && git add -f "$f"; done
           git diff --cached --quiet || git commit -qm "jahez write cycle state $(date -u +%FT%TZ)"
-          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { echo "state saved"; exit ${RC:-1}; }; sleep 10; done
+          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase -X theirs >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { echo "state saved"; exit ${RC:-1}; }; sleep 10; done
           echo "state save failed"; exit 1

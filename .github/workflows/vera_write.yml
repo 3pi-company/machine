@@ -1,12 +1,13 @@
-# كتابة هنجر وجاهز فيرا من المكتب (القطع). يدوي بس، ومقفولة إلا لو ملف العلامة موجود في doom-ops
+# كتابة هنجر وجاهز فيرا من المكتب (القطع). بتشتغل بعد تشغيلة المكتب أو يدوي، ومقفولة إلا لو ملف العلامة موجود في doom-ops
 # (VERA_HS_WRITE أو VERA_JAHEZ_WRITE، بعد ما الطرف التاني يقف الكتابة ويأكد). السجل العام: أعداد بس.
 name: vera-write
 on:
   workflow_dispatch:
     inputs:
       kind: { description: "hs or jz", type: choice, options: [hs, jz], required: true }
+  workflow_run: { workflows: ["office-data"], types: [completed] }   # بعد كل سحب (رصيد طازج)، ومقفولة من غير ملف العلامة
 concurrency:
-  group: vera-write-${{ inputs.kind }}
+  group: vera-write-${{ inputs.kind || 'auto' }}
   cancel-in-progress: false
 permissions: { contents: read }
 jobs:
@@ -14,9 +15,14 @@ jobs:
     if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        kind: ${{ fromJSON(inputs.kind && format('["{0}"]', inputs.kind) || '["hs","jz"]') }}
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
-      KIND: ${{ inputs.kind }}
+      KIND: ${{ matrix.kind }}
     steps:
       - name: Gate + code (private)
         run: |

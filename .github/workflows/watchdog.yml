@@ -46,3 +46,13 @@ jobs:
             sleep 20
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/sync.yml/dispatches" -f ref=main >/dev/null && echo "restarted loop"
           fi
+      - name: Office pull alive
+        if: always()
+        run: |
+          # احتياطي لو 3pi-cron بطل يشغّل تشغيلة المكتب: آخر تشغيلة بدأت من أكتر من 100 دقيقة = نشغّلها
+          AGE=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/office_data.yml/runs?per_page=1" \
+            --jq '((now - (.workflow_runs[0].created_at|fromdateiso8601))/60)|floor') || exit 0
+          echo "last office run age (min): $AGE"
+          if [ "$AGE" -gt 100 ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/office_data.yml/dispatches" -f ref=main -f "inputs[stages]=auto" -f "inputs[publish]=main" >/dev/null && echo "office pull restarted"
+          fi

@@ -1,0 +1,29 @@
+# مزامنة مرآة القراءة (كانت في ريبو خاص وواقفة بسبب دفع GitHub، فاتنقلت هنا). يومي + يدوي.
+# السجل عام: أعداد فقط. ممنوع طباعة أي اسم ريبو أو حساب أو مسار.
+name: pull-personal-mirror
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "23 1 * * *"
+concurrency: { group: pull-personal-mirror, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+    steps:
+      - name: Copy
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git clone -q --depth 1 -c http.extraHeader="$H" https://github.com/3pi-company/personal-mirror.git m >/dev/null 2>&1 || { echo "cannot clone mirror"; exit 1; }
+          cd m
+          git config user.name "3pi-mirror"; git config user.email "mirror@3pico.com"
+          python3 tools/pull.py >"$RUNNER_TEMP/pull.log" 2>&1; rc=$?
+          echo "copied: $(grep -cE '^r[0-9]+ .* files ' "$RUNNER_TEMP/pull.log") repos, failed: $(grep -c 'CLONE_FAILED' "$RUNNER_TEMP/pull.log")"
+          [ $rc = 0 ] || { echo "copy step failed"; exit 1; }
+          python3 tools/push_chunks.py >"$RUNNER_TEMP/push.log" 2>&1 || { echo "save failed"; exit 1; }
+          echo "saved $(grep -oE '^changed/new files: [0-9]+' "$RUNNER_TEMP/push.log")"

@@ -29,6 +29,8 @@ jobs:
       R_PASS: ${{ secrets.DOOM_JULEB_REPORT_PASS }}
       R_USER2: ${{ secrets.DOOM_JULEB_REPORT_USER2 }}
       R_PASS2: ${{ secrets.DOOM_JULEB_REPORT_PASS2 }}
+      SHIFTY_PW: ${{ secrets.DOOM_HS_PORTAL_PASS }}
+      DOOM_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: "3.10" }
@@ -38,7 +40,7 @@ jobs:
           echo "::add-mask::${H#Authorization: Basic }"
           git -c http.extraHeader="$H" clone -q --depth 1 --branch office https://github.com/3pi-company/doom-ops.git repo 2>&1 | tail -1
           [ -d repo/_office ] || { echo "no access to private code"; exit 1; }
-          pip install -q requests pytz openpyxl pandas 2>&1 | tail -1
+          pip install -q requests pytz openpyxl pandas cryptography 2>&1 | tail -1
       - name: Gate
         run: |
           # النشر على main مقفول لحد ما يتعمل ملف _office/LIVE (بعد ما الشخصي يقف، عشان ما يبقاش كاتبين)

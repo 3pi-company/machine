@@ -58,10 +58,20 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           cd repo && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add -A data doom_trial_report vr_store >/dev/null 2>&1; git add -f _office/state.json >/dev/null 2>&1 || true; git diff --cached --quiet && exit 0
+          git diff --cached --name-only > "$RUNNER_TEMP/changed"
           # commit واحد للحالة بيتعدل كل مرة عشان الريبو ما يكبرش. --force-with-lease عشان ما نمسحش تعديل اتضاف أثناء التشغيل
-          if git log -1 --format=%s | grep -q '^office state'; then git commit -q --amend -m "office state $(date -u +%FT%H:%MZ)"; F=--force-with-lease; else git commit -q -m "office state $(date -u +%FT%H:%MZ)"; F=; fi
-          git -c http.extraHeader="$H" push -q $F origin HEAD:office >/dev/null 2>&1 && { echo saved; exit 0; }
-          echo "state not saved (branch moved)"
+          keep() { if git log -1 --format=%s | grep -q '^office state'; then git commit -q --amend -m "office state $(date -u +%FT%H:%MZ)"; F=--force-with-lease; else git commit -q -m "office state $(date -u +%FT%H:%MZ)"; F=; fi
+            git -c http.extraHeader="$H" push -q $F origin HEAD:office >/dev/null 2>&1; }
+          keep && { echo saved; exit 0; }
+          # الفرع اتحرك أثناء التشغيل (تعديل كود): نركب ملفات التشغيلة دي بس فوق الجديد ونعيد
+          for i in 1 2 3; do
+            git -c http.extraHeader="$H" fetch -q --depth 2 origin office >/dev/null 2>&1 || { sleep 10; continue; }
+            git reset -q --mixed FETCH_HEAD; git update-ref refs/remotes/origin/office FETCH_HEAD
+            tr '\n' '\0' < "$RUNNER_TEMP/changed" | xargs -0 git add -A -f -- >/dev/null 2>&1
+            git diff --cached --quiet && { echo "nothing to save"; exit 0; }
+            keep && { echo "saved after branch moved"; exit 0; }
+          done
+          echo "state not saved"
       - name: Publish board data
         if: inputs.publish != 'none' && env.SKIP != '1'
         env:

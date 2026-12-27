@@ -14,6 +14,7 @@ permissions: { contents: read }
 jobs:
   run:
     runs-on: ubuntu-latest
+    environment: reports   # أسرار المحادثات في بيئة منفصلة (حد أسرار الريبو اتملا)
     timeout-minutes: 30
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}

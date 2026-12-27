@@ -1,0 +1,38 @@
+name: doom-order-watch
+# تنبيه طلبات جاهز لشيفتي (قراءة فقط من جاهز). الكود في ريبو خاص، واللوج هنا عدادات بس.
+# مقفول لحد ما يتعمل ملف _office/SHIFTY_SOLO في doom-ops (بعد ما مراقب الشخصي يقف، عشان مانضاعفش الطلبات على جاهز).
+on:
+  schedule: [{ cron: "13,43 * * * *" }]
+  workflow_dispatch: {}
+concurrency: { group: doom-order-watch, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - name: Gate
+        run: |
+          case ",$(echo "${PLATFORM_PAUSE:-}" | tr 'A-Z;' 'a-z,')," in *,jahez,*|*,all,*) echo paused; exit 0;; esac
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 --branch office https://github.com/3pi-company/doom-ops.git repo 2>&1 | tail -1
+          [ -d repo/_office ] || { echo "no access to private code"; exit 1; }
+          if [ -f repo/_office/SHIFTY_SOLO ]; then echo "GO=1" >> "$GITHUB_ENV"; else echo "closed until cutover"; fi
+      - name: Watch
+        if: env.GO == '1'
+        env:
+          JAHEZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+          JAHEZ_STORE_ID: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+          HS_PORTAL_PASS: ${{ secrets.DOOM_HS_PORTAL_PASS }}
+          NO_PUBLIC_STATUS: "1"
+          WATCH_DURATION_MIN: "340"
+        run: |
+          pip install -q requests pytz cryptography 2>&1 | tail -1
+          cd repo && set -o pipefail
+          python -u jahez_order_watch.py 2>&1 | grep --line-buffered -E "^(دورة|انتهت|ℹ)"

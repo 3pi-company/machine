@@ -1,0 +1,47 @@
+# كتابة جاهز دوم من المكتب (القطع). يدوي بس، ومقفولة إلا لو ملف _office/JAHEZ_WRITE موجود في doom-ops
+# (بعد ما الطرف التاني يقف كتابة جاهز ويأكد). السجل العام: أعداد بس.
+name: jahez-write
+on:
+  workflow_dispatch: {}
+concurrency:
+  group: jahez-write
+  cancel-in-progress: false
+permissions: { contents: read }
+jobs:
+  run:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - name: Gate + code (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          if [ ! -f repo/_office/JAHEZ_WRITE ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
+      - if: env.SKIP != '1'
+        uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - name: Write cycle
+        if: env.SKIP != '1'
+        env:
+          DATA: ${{ secrets.C3PI_DATA_TOKEN }}
+          JAHEZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+          JAHEZ_STORE_ID: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+        run: |
+          pip install -q requests pytz openpyxl >/dev/null 2>&1
+          D="Authorization: Basic $(printf 'x-access-token:%s' "$DATA" | base64 -w0)"; echo "::add-mask::${D#Authorization: Basic }"
+          git -c http.extraHeader="$D" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/doom-data.git src >/dev/null 2>&1 || { echo "cannot read data"; exit 1; }
+          git -C src -c http.extraHeader="$D" sparse-checkout set data/doom_rules data/sync_state >/dev/null 2>&1
+          rc=0; python3 repo/_office/jz_write.py "$PWD/src/data/sync_state" "$PWD/src/data/doom_rules" 2>/dev/null || rc=1
+          echo "RC=$rc" >> "$GITHUB_ENV"
+      - name: Keep state (private)
+        if: env.SKIP != '1'
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          cd repo; git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com
+          for f in _office/jz_write_state.json data/jahez_sync.json data/jahez_cache data/jahez_compensation_audit.json data/health/office_jz_write.log; do [ -e "$f" ] && git add -f "$f"; done
+          git diff --cached --quiet || git commit -qm "jahez write cycle state $(date -u +%FT%TZ)"
+          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { echo "state saved"; exit ${RC:-1}; }; sleep 10; done
+          echo "state save failed"; exit 1

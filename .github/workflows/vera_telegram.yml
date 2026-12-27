@@ -1,0 +1,59 @@
+# تقارير تيليجرام فيرا من المكتب (على مخزن المكتب، صفر طلبات لجوليب). مقفولة لحد ملف _office/TG_SOLO في doom-ops.
+# السجل العام: أسماء الملفات وأعداد الرسائل بس.
+name: vera-telegram
+on:
+  schedule:
+    - cron: "0 21 * * *"        # اليومي (فيه تقرير DAILY)
+    - cron: "0 3,9,15 * * *"
+    - cron: "12 9 * * 1"        # الأسبوعي (MONTHLY)
+  workflow_dispatch: {}
+concurrency:
+  group: vera-telegram
+  cancel-in-progress: false
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - name: Gate + code (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          if [ ! -f repo/_office/TG_SOLO ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
+      - if: env.SKIP != '1'
+        uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - name: Send reports
+        if: env.SKIP != '1'
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          VERA1_CHAT_ID: ${{ secrets.VERA1_CHAT_ID }}
+          VERA2_CHAT_ID: ${{ secrets.VERA2_CHAT_ID }}
+          VERA_FRIEND_CHAT_ID: ${{ secrets.VERA_FRIEND_CHAT_ID }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          [ -n "$VERA1_CHAT_ID" ] || { echo "chat ids missing"; exit 1; }
+          pip install -q pandas requests pytz matplotlib openpyxl xlsxwriter edge-tts >/dev/null 2>&1
+          rm -rf run; cp -r repo/_office/vera_tg run; mkdir -p run/_store/data
+          for f in vera_pos_store vera_dash_pack vera_purchase_receipts; do cp "repo/data/rest_store/$f.json" run/_store/data/ 2>/dev/null || true; done
+          [ -f run/_store/data/vera_pos_store.json ] || { echo "no store"; exit 1; }
+          cd run; rc=0
+          one() {  # $1 script، $2 وسيط، $3 REPORT_TYPE
+            env STORE_DIR=_store SHIM_DIR=vera_mpc REPORT_TYPE="$3" VERA_URL=http://127.0.0.1:9 VERA_DB=x VERA_USER=x VERA_PASS=x \
+              timeout 600 python vera_store_boot.py "$1" $2 > out.log 2>&1 || rc=1
+            echo "$1 ${3:-} : $(grep -oE '[0-9]+ \| [^ ]+ [0-9]+' out.log | tail -1)"
+          }
+          if [ "$SCHEDULE" = "12 9 * * 1" ]; then
+            one support_engine_2.py VERA MONTHLY
+          else
+            one pharmacy_engine_p01.py "" ""
+            one pharmacy_engine_p02.py "" ""
+            [ "$SCHEDULE" = "0 21 * * *" ] && one pharmacy_engine_p01.py "" DAILY
+            one support_engine_2.py VERA ""
+            one test_lab.py VERA ""
+            one daily_inventory_report_engine.py VERA ""
+          fi
+          exit $rc

@@ -35,6 +35,12 @@ jobs:
       VJZ_TOKEN: ${{ secrets.VERA_JAHEZ_TOKEN }}
       VJZ_STORE: ${{ secrets.VERA_JAHEZ_STORE_ID }}
       DOOM_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      HSO_ID: ${{ secrets.DOOM_HUNGERSTATION_CLIENT_NAME }}
+      HSO_SECRET: ${{ secrets.DOOM_HUNGERSTATION_CLIENT_SECRET }}
+      HSO_CHAIN: ${{ secrets.DOOM_HS_CHAIN_ID }}
+      VHSO_ID: ${{ secrets.VERA_HUNGERSTATION_CLIENT_NAME }}
+      VHSO_SECRET: ${{ secrets.VERA_HUNGERSTATION_CLIENT_SECRET }}
+      VERA_HS_CHAIN_ID: ${{ secrets.VERA_HS_CHAIN_ID }}
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: "3.10" }

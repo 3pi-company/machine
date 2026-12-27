@@ -32,6 +32,8 @@ jobs:
       SHIFTY_PW: ${{ secrets.DOOM_HS_PORTAL_PASS }}
       JZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
       JZ_STORE: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+      VJZ_TOKEN: ${{ secrets.VERA_JAHEZ_TOKEN }}
+      VJZ_STORE: ${{ secrets.VERA_JAHEZ_STORE_ID }}
       DOOM_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
     steps:
       - uses: actions/setup-python@v5

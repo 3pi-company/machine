@@ -1,0 +1,33 @@
+# مراقب القطع والرجوع التلقائي (طلب المسؤول 2026-12-28): لو كتابة المكتب على منصة تعطلت، بيمسح علم الكتابة
+# ويطلب من الطرف التاني يرجع، وينبه المسؤول على تيليجرام. من غير أعلام مفيش أي شغل. السجل العام: أعداد وحالة بس.
+name: cutover-watch
+on:
+  workflow_dispatch: {}
+  schedule: [{ cron: "9,39 * * * *" }]
+  workflow_run: { workflows: ["hs-write-branch", "jahez-write", "vera-write"], types: [completed] }
+concurrency: { group: cutover-watch, cancel-in-progress: false }
+permissions: { contents: read, actions: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      GH_TOKEN: ${{ github.token }}
+      OWNER_KEY: ${{ secrets.OWNER_BOARD_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check writers and fall back
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 50 -b office https://github.com/3pi-company/doom-ops.git ops >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          python3 tools/cutover_watch.py ops down.json || exit 1
+          [ "$(cat down.json)" = "[]" ] && exit 0
+          cd ops; git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com
+          for f in $(python3 -c "import json;print(' '.join(x['flag'] for x in json.load(open('../down.json'))))"); do git rm -q "_office/$f"; done
+          git commit -qm "cutover fallback: writer closed"
+          ok=0; for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { ok=1; break; }; sleep 10; done; cd ..
+          echo "flags removed: $ok"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/treasure-exchange.git ex >/dev/null 2>&1 && python3 tools/cutover_msg.py exchange down.json ex/from_3pi/LIVE_STATUS_office.md && (cd ex && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git commit -qam "cutover fallback: please resume" && git -c http.extraHeader="$H" push -q >/dev/null 2>&1) && echo "other side told" || echo "other side NOT told"
+          python3 tools/cutover_msg.py alert down.json
+          [ "$ok" = 1 ]

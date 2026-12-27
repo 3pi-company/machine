@@ -1,0 +1,66 @@
+name: office-data
+# سحب بيانات دوم وفيرا من المكتب (خروج من القسم الشخصي، 2026-12-27). الكود والمخرجات في ريبو خاص، وهنا اسم المرحلة والنتيجة بس.
+on:
+  workflow_dispatch:
+    inputs:
+      stages: { description: "live stock products receipts", default: "live stock" }
+      publish: { description: "trial (فرع office-trial) | main | none", default: "trial" }
+      mode: { description: "live | hourly", default: "hourly" }
+concurrency: { group: office-data, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      STAGES: ${{ inputs.stages }}
+      K_DOOM: ${{ secrets.JULEB_API_KEY_DOOM }}
+      K_VERA: ${{ secrets.JULEB_API_KEY_VERA }}
+      D_URL: ${{ secrets.JULEB_URL_DOOM }}
+      D_DB: ${{ secrets.JULEB_DB_DOOM }}
+      D_USER: ${{ secrets.JULEB_USER_DOOM }}
+      D_PASS: ${{ secrets.JULEB_PASS_DOOM }}
+      V_URL: ${{ secrets.JULEB_URL_VERA }}
+      V_DB: ${{ secrets.JULEB_DB_VERA }}
+      V_USER: ${{ secrets.JULEB_USER_VERA }}
+      V_PASS: ${{ secrets.JULEB_PASS_VERA }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - name: Code (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 --branch office https://github.com/3pi-company/doom-ops.git repo 2>&1 | tail -1
+          [ -d repo/_office ] || { echo "no access to private code"; exit 1; }
+          pip install -q requests pytz openpyxl pandas 2>&1 | tail -1
+      - name: Run stages
+        run: bash repo/_office/run.sh
+      - name: Keep state (private)
+        if: always()
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          cd repo && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add -A data doom_trial_report vr_store >/dev/null 2>&1; git diff --cached --quiet && exit 0
+          git commit -q -m "office $STAGES $(date -u +%FT%H:%MZ)"
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:office >/dev/null 2>&1 && echo saved && exit 0; git -c http.extraHeader="$H" pull -q --rebase origin office >/dev/null 2>&1; sleep 5; done
+          echo "state push failed"; exit 1
+      - name: Publish board data
+        if: ${{ inputs.publish != 'none' }}
+        env:
+          T: ${{ secrets.C3PI_DATA_TOKEN }}
+          MODE: ${{ inputs.mode }}
+          DEST: ${{ inputs.publish }}
+        run: |
+          mkdir w && cd w && ln -s ../repo src && ln -s ../repo/vr_store vr_store
+          bash ../repo/_office/payload.sh > ../repo/data/health/office_payload.log 2>&1 || { echo "payload failed"; exit 1; }
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$T" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dst >/dev/null 2>&1 || { echo "cannot read doom-data"; exit 1; }
+          cd dst && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          if [ "$DEST" = "main" ]; then B=main; else B=office-trial; git checkout -q -B office-trial; fi
+          cp -a ../out/. ./ && git add -A >/dev/null && git diff --cached --quiet && { echo "no change"; exit 0; }
+          git commit -q -m "office $MODE $(date -u +%FT%TZ)"
+          F=""; [ "$B" = office-trial ] && F=--force
+          git -c http.extraHeader="$H" push -q $F origin HEAD:$B >/dev/null 2>&1 && echo "published to $B" || { echo "push failed"; exit 1; }

@@ -71,6 +71,13 @@ jobs:
           bash ../repo/_office/payload.sh > ../repo/data/health/office_payload.log 2>&1 || { echo "payload failed"; exit 1; }
           H="Authorization: Basic $(printf 'x-access-token:%s' "$T" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           # لو الشخصي دفع في نفس اللحظة: ننسخ من جديد ونعيد (من غير ما نمسح دفعته)
+          # نسخة كاملة من مخرجات المكتب في فرع جانبي خاص (للمقارنة قبل إضافة أي ملف لقايمة النشر). فشلها ما يوقفش النشر
+          if [ "$DEST" = "main" ] && [ -d "$GITHUB_WORKSPACE/w/out" ]; then
+            ( rm -rf "$GITHUB_WORKSPACE/outfull" && cp -a "$GITHUB_WORKSPACE/w/out" "$GITHUB_WORKSPACE/outfull" && cd "$GITHUB_WORKSPACE/outfull" \
+              && git init -q -b office-trial && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add -A \
+              && git commit -q -m "office full outputs $(date -u +%FT%TZ)" && git -c http.extraHeader="$H" push -q -f https://github.com/3pi-company/doom-data.git office-trial >/dev/null 2>&1 \
+              && echo "full copy saved" ) || echo "full copy failed"
+          fi
           for try in 1 2 3; do
             cd "$GITHUB_WORKSPACE/w"; rm -rf dst
             git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dst >/dev/null 2>&1 || { echo "cannot read doom-data"; exit 1; }

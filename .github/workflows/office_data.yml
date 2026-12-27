@@ -30,6 +30,8 @@ jobs:
       R_USER2: ${{ secrets.DOOM_JULEB_REPORT_USER2 }}
       R_PASS2: ${{ secrets.DOOM_JULEB_REPORT_PASS2 }}
       SHIFTY_PW: ${{ secrets.DOOM_HS_PORTAL_PASS }}
+      JZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+      JZ_STORE: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
       DOOM_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
     steps:
       - uses: actions/setup-python@v5

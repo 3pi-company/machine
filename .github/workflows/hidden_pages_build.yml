@@ -37,13 +37,25 @@ jobs:
           set -e
           for k in PERSONAL_RO_TOKEN PUSH_TOKEN C3PI_DATA_TOKEN JULEB_PASS JULEB_PASS2; do echo "::add-mask::${!k}"; done
           pip install -q pandas numpy plotly pytz requests openpyxl xlsxwriter jinja2 matplotlib scipy
-          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
-          git clone -q --depth 1 --branch claude/assortment-webhook-discovery-a4mxc6 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
           H="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
-          cp -r dd/data/* jdr/data/ 2>/dev/null || true
           HP="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          pm() { git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/personal-mirror.git pm >/dev/null 2>&1; }
+          SNAP=mirror/juleb-daily-report-pages
+          # المصدر من حساب الشخصي، ولو اتقفل نشتغل من آخر نسخة محفوظة عندنا في المرآة الخاصة
+          REPO=$(python3 -c "import os,re;print(next((r for r in re.split(r'[,\s]+',os.environ.get('PERSONAL_REPOS','')) if r.endswith('/juleb-daily-report')),''))")
+          if [ -n "$REPO" ] && git clone -q --depth 1 --branch claude/assortment-webhook-discovery-a4mxc6 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr >/dev/null 2>&1; then
+            # تحديث النسخة المحفوظة مرة في اليوم (أي فشل فيها ما يوقفش البناء)
+            ( TODAY=$(date -u +%F); pm && [ "$(cat pm/$SNAP.date 2>/dev/null)" != "$TODAY" ] && python3 rm/tools/hidden/snapshot_source.py jdr pm/$SNAP && echo "$TODAY" > pm/$SNAP.date \
+              && cd pm && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add -A $SNAP $SNAP.date && git commit -q -m "page source snapshot" \
+              && git -c http.extraHeader="$HP" push -q origin HEAD:main >/dev/null 2>&1 && echo "snapshot saved" ) || echo "snapshot unchanged"
+          else
+            echo "personal source unavailable - using saved copy"
+            pm && [ -d pm/$SNAP ] || { echo "no saved copy"; exit 1; }
+            cp -r pm/$SNAP jdr
+          fi
+          cp -r dd/data/* jdr/data/ 2>/dev/null || true
           git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           mkdir -p out cu_excl && cp cu/office/doom/excluded_delivery_products.json jdr/data/excluded_delivery_products.json 2>/dev/null || true
           if [ "$PAGES" = "all" ]; then LIST=$(cd jdr/pages && ls *.py); else LIST=$(echo "$PAGES" | tr ',' ' '); fi

@@ -1,0 +1,60 @@
+# كتابة هنجر وجاهز فيرا من المكتب (القطع). يدوي بس، ومقفولة إلا لو ملف العلامة موجود في doom-ops
+# (VERA_HS_WRITE أو VERA_JAHEZ_WRITE، بعد ما الطرف التاني يقف الكتابة ويأكد). السجل العام: أعداد بس.
+name: vera-write
+on:
+  workflow_dispatch:
+    inputs:
+      kind: { description: "hs or jz", type: choice, options: [hs, jz], required: true }
+concurrency:
+  group: vera-write-${{ inputs.kind }}
+  cancel-in-progress: false
+permissions: { contents: read }
+jobs:
+  run:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      KIND: ${{ inputs.kind }}
+    steps:
+      - name: Gate + code (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          flag=VERA_HS_WRITE; [ "$KIND" = jz ] && flag=VERA_JAHEZ_WRITE
+          if [ ! -f "repo/_office/$flag" ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
+      - if: env.SKIP != '1'
+        uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - name: Write cycle
+        if: env.SKIP != '1'
+        env:
+          DATA: ${{ secrets.C3PI_DATA_TOKEN }}
+          VERA_HUNGERSTATION_CLIENT_ID: ${{ secrets.VERA_HUNGERSTATION_CLIENT_NAME }}
+          VERA_HUNGERSTATION_CLIENT_SECRET: ${{ secrets.VERA_HUNGERSTATION_CLIENT_SECRET }}
+          VERA_HS_CHAIN_ID: ${{ secrets.VERA_HS_CHAIN_ID }}
+          VERA_JAHEZ_TOKEN: ${{ secrets.VERA_JAHEZ_TOKEN }}
+          VERA_JAHEZ_STORE_ID: ${{ secrets.VERA_JAHEZ_STORE_ID }}
+        run: |
+          pip install -q requests pytz openpyxl >/dev/null 2>&1
+          D="Authorization: Basic $(printf 'x-access-token:%s' "$DATA" | base64 -w0)"; echo "::add-mask::${D#Authorization: Basic }"
+          git -c http.extraHeader="$D" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/doom-data.git src >/dev/null 2>&1 || { echo "cannot read data"; exit 1; }
+          git -C src -c http.extraHeader="$D" sparse-checkout set data/vera/rules data/sync_state >/dev/null 2>&1
+          [ -n "$VERA_HS_CHAIN_ID" ] || unset VERA_HS_CHAIN_ID
+          rc=0; python3 repo/_office/vera_write.py "$KIND" "$PWD/src/data/sync_state" "$PWD/src/data/vera/rules" 2>/dev/null || rc=1
+          echo "RC=$rc" >> "$GITHUB_ENV"
+      - name: Keep state (private)
+        if: env.SKIP != '1'
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          cd repo; git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com
+          if [ "$KIND" = hs ]; then
+            files="_office/vera_hs_write_state.json data/vera_hungerstation_stock_sync_last_run.json data/vera_hungerstation_price_sync.json data/hs_catalog_cache data/hs_price_gate.json data/health/office_vera_hs_write.log"
+          else
+            files="_office/vera_jz_write_state.json data/vera_jahez_sync.json data/jahez_cache data/health/office_vera_jz_write.log"
+          fi
+          for f in $files; do [ -e "$f" ] && git add -f "$f"; done
+          git diff --cached --quiet || git commit -qm "vera write cycle state $(date -u +%FT%TZ)"
+          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase -X theirs >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { echo "state saved"; exit ${RC:-1}; }; sleep 10; done
+          echo "state save failed"; exit 1

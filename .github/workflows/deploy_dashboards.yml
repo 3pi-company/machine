@@ -6,7 +6,7 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | clients | jard | worker | worker_status | demo | hidden | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | clients | jard | worker | worker_status | demo | hidden | shifty_gc | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -54,6 +54,16 @@ jobs:
           set -o pipefail
           python3 ../tools/stamp_versions.py public
           npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-shifty --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -8
+      - name: Shifty Gulfcare (نسخة منفصلة 3pi-shifty-gc)
+        if: ${{ inputs.target == 'shifty_gc' }}
+        working-directory: rm
+        run: |
+          set -o pipefail
+          python3 tools/build_shifty_gc.py /tmp/sgc
+          python3 tools/stamp_versions.py /tmp/sgc
+          cd /tmp/sgc
+          npx --yes wrangler@3.114.17 pages project create 3pi-shifty-gc --production-branch=main >/dev/null 2>&1 || true
+          npx --yes wrangler@3.114.17 pages deploy . --project-name=3pi-shifty-gc --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
       - name: Board
         if: ${{ inputs.target == 'all' || inputs.target == 'board' }}
         working-directory: rm/board_cf

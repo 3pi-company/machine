@@ -52,10 +52,10 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           cd repo && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add -A data doom_trial_report vr_store >/dev/null 2>&1; git diff --cached --quiet && exit 0
-          # commit واحد للحالة بيتعدل كل مرة عشان الريبو ما يكبرش
-          if git log -1 --format=%s | grep -q '^office state'; then git commit -q --amend -m "office state $(date -u +%FT%H:%MZ)"; F=--force; else git commit -q -m "office state $(date -u +%FT%H:%MZ)"; F=; fi
-          for i in 1 2 3; do git -c http.extraHeader="$H" push -q $F origin HEAD:office >/dev/null 2>&1 && echo saved && exit 0; sleep 10; done
-          echo "state push failed"; exit 1
+          # commit واحد للحالة بيتعدل كل مرة عشان الريبو ما يكبرش. --force-with-lease عشان ما نمسحش تعديل اتضاف أثناء التشغيل
+          if git log -1 --format=%s | grep -q '^office state'; then git commit -q --amend -m "office state $(date -u +%FT%H:%MZ)"; F=--force-with-lease; else git commit -q -m "office state $(date -u +%FT%H:%MZ)"; F=; fi
+          git -c http.extraHeader="$H" push -q $F origin HEAD:office >/dev/null 2>&1 && { echo saved; exit 0; }
+          echo "state not saved (branch moved)"
       - name: Publish board data
         if: inputs.publish != 'none' && env.SKIP != '1'
         env:
@@ -74,12 +74,12 @@ jobs:
             if [ "$DEST" = "main" ]; then
               B=main
               # على main بننشر بس اللي جدولاتنا بتنتجه، عشان حالة المنصات ما ترجعش لنسخة قديمة
-              ( cd ../out && find . -type f | sed 's#^\./##' | while read -r f; do ok=0; while read -r p; do [ -n "$p" ] && case "$f" in "$p"*) ok=1; break;; esac; done < ../repo/_office/publish.txt; [ $ok = 1 ] || rm -f "$f"; done )
+              ( cd ../out && find . -type f | sed 's#^\./##' | while read -r f; do ok=0; while read -r p; do [ -n "$p" ] && case "$f" in "$p"*) ok=1; break;; esac; done < "$GITHUB_WORKSPACE/repo/_office/publish.txt"; [ $ok = 1 ] || rm -f "$f"; done )
             else B=office-trial; git checkout -q -B office-trial; fi
             cp -a ../out/. ./ && git add -A >/dev/null && git diff --cached --quiet && { echo "no change"; exit 0; }
             F=""; [ "$B" = office-trial ] && F=--force
             # ضبط التاريخ (force) بس بعد ما يبقى المكتب هو الكاتب الوحيد: ملف _office/SOLO
-            if [ "$MODE" = daily ] && [ "$B" = main ] && [ -f ../repo/_office/SOLO ]; then git checkout -q --orphan fresh; F=--force; fi
+            if [ "$MODE" = daily ] && [ "$B" = main ] && [ -f "$GITHUB_WORKSPACE/repo/_office/SOLO" ]; then git checkout -q --orphan fresh; F=--force; fi
             git commit -q -m "office $MODE $(date -u +%FT%TZ)"
             git -c http.extraHeader="$H" push -q $F origin HEAD:$B >/dev/null 2>&1 && { echo "published to $B"; exit 0; }
             sleep 20

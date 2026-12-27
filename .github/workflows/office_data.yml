@@ -3,7 +3,7 @@ name: office-data
 on:
   workflow_dispatch:
     inputs:
-      stages: { description: "live stock products receipts", default: "live stock" }
+      stages: { description: "live stock products receipts daily reports", default: "live stock" }
       publish: { description: "trial (فرع office-trial) | main | none", default: "trial" }
       mode: { description: "live | hourly", default: "hourly" }
 concurrency: { group: office-data, cancel-in-progress: false }
@@ -26,6 +26,10 @@ jobs:
       V_DB: ${{ secrets.JULEB_DB_VERA }}
       V_USER: ${{ secrets.JULEB_USER_VERA }}
       V_PASS: ${{ secrets.JULEB_PASS_VERA }}
+      R_USER: ${{ secrets.DOOM_JULEB_REPORT_USER }}
+      R_PASS: ${{ secrets.DOOM_JULEB_REPORT_PASS }}
+      R_USER2: ${{ secrets.DOOM_JULEB_REPORT_USER2 }}
+      R_PASS2: ${{ secrets.DOOM_JULEB_REPORT_PASS2 }}
     steps:
       - uses: actions/setup-python@v5
         with: { python-version: "3.10" }
@@ -60,6 +64,10 @@ jobs:
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dst >/dev/null 2>&1 || { echo "cannot read doom-data"; exit 1; }
           cd dst && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           if [ "$DEST" = "main" ]; then B=main; else B=office-trial; git checkout -q -B office-trial; fi
+          # على main بننشر بس اللي جدولاتنا بتنتجه، عشان حالة المنصات ما ترجعش لنسخة قديمة
+          if [ "$DEST" = "main" ]; then
+            ( cd ../out && find . -type f | sed 's#^\./##' | while read -r f; do ok=0; while read -r p; do [ -n "$p" ] && case "$f" in "$p"*) ok=1; break;; esac; done < ../repo/_office/publish.txt; [ $ok = 1 ] || rm -f "$f"; done )
+          fi
           cp -a ../out/. ./ && git add -A >/dev/null && git diff --cached --quiet && { echo "no change"; exit 0; }
           git commit -q -m "office $MODE $(date -u +%FT%TZ)"
           F=""; [ "$B" = office-trial ] && F=--force

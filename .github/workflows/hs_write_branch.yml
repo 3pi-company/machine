@@ -43,5 +43,5 @@ jobs:
           cd repo; git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com
           for f in _office/hs_write_state.json data/hungerstation_stock_sync_last_run.json data/hungerstation_our_writes_log.json data/hs_catalog_cache data/health/office_hs_write.log; do if [ -e "$f" ]; then git add -f "$f" 2>err.txt || echo "state add failed: $f: $(head -c 120 err.txt)"; fi; done
           git diff --cached --quiet 2>/dev/null || git commit -qm "hs write cycle state $(date -u +%FT%TZ)" 2>err.txt || echo "state commit failed: $(head -c 160 err.txt)"
-          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase -X theirs >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { echo "state saved"; exit ${RC:-1}; }; sleep 10; done
+          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase --autostash -X theirs >/dev/null 2>&1 || echo "state pull failed (try $i)"; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { echo "state saved"; exit ${RC:-1}; }; sleep 10; done
           echo "state save failed"; exit 1

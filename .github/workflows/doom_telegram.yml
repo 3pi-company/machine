@@ -1,0 +1,50 @@
+# تنبيهات وتقارير تيليجرام لدوم من ناحية المكتب (تذكير الإنارة، تقرير المخزون كل 5 أيام، ملخص صحة التشغيل الأسبوعي).
+# مقفولة: ما تشتغلش إلا لو ملف _office/TG_SOLO موجود في doom-ops (بعد وقف النسخة التانية عشان الرسالة ما توصلش مرتين).
+# السجل العام: سطر نتيجة بس (silent_run). ممنوع طباعة أي توكن أو محتوى رسالة.
+name: doom-telegram
+on:
+  workflow_dispatch:
+    inputs:
+      job: { description: "lighting | inventory | digest", default: "lighting" }
+  schedule:
+    - cron: "*/5 1-3,13-16 * * *"
+    - cron: "2 9 */5 * *"
+    - cron: "4 5 * * 1"
+concurrency:
+  group: "doom-telegram-${{ github.event.schedule || inputs.job }}"
+  cancel-in-progress: false
+permissions: { contents: read, actions: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - name: Gate + code (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          if [ ! -f repo/_office/TG_SOLO ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
+      - if: env.SKIP != '1'
+        uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Run
+        if: env.SKIP != '1'
+        working-directory: repo
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB: ${{ inputs.job }}
+          SCHED: ${{ github.event.schedule }}
+          STATE_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+          ACTIONS_TOKEN: ${{ github.token }}
+        run: |
+          pip install -q requests pytz >/dev/null 2>&1
+          case "$SCHED" in "2 9 */5 * *") JOB=inventory;; "4 5 * * 1") JOB=digest;; "*/5 1-3,13-16 * * *") JOB=lighting;; esac
+          case "$JOB" in
+            lighting) GITHUB_TOKEN="$STATE_TOKEN" GITHUB_REPOSITORY=3pi-company/doom-data python silent_run.py pharmacist_lighting_reminders.py ;;
+            inventory) python silent_run.py daily_inventory_report_engine.py DOOM ;;
+            digest) GITHUB_TOKEN="$ACTIONS_TOKEN" DIGEST_REPO=3pi-company/machine python silent_run.py automation_health_digest.py ;;
+            *) echo "unknown job"; exit 1 ;;
+          esac

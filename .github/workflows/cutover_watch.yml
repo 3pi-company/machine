@@ -28,6 +28,7 @@ jobs:
           git commit -qm "cutover fallback: writer closed"
           ok=0; for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && { ok=1; break; }; sleep 10; done; cd ..
           echo "flags removed: $ok"
-          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/treasure-exchange.git ex >/dev/null 2>&1 && python3 tools/cutover_msg.py exchange down.json ex/from_3pi/LIVE_STATUS_office.md && (cd ex && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git commit -qam "cutover fallback: please resume" && git -c http.extraHeader="$H" push -q >/dev/null 2>&1) && echo "other side told" || echo "other side NOT told"
+          if git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/treasure-exchange.git ex >/dev/null 2>&1 && python3 tools/cutover_msg.py exchange down.json ex/from_3pi/LIVE_STATUS_office.md && (cd ex && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git commit -qam "cutover fallback: please resume" && git -c http.extraHeader="$H" push -q >/dev/null 2>&1); then export TOLD=1; else export TOLD=0; fi
+          echo "other side told: $TOLD"
           python3 tools/cutover_msg.py alert down.json
           [ "$ok" = 1 ]

@@ -11,7 +11,7 @@ if mode == "exchange":
     i = s.index("\n## ") + 1
     open(p, "w", encoding="utf-8").write(s[:i] + sec + s[i:])
 else:
-    text = "🛑 القطع: رجعنا للنظام القديم\n" + "\n".join(lines) + "\nقفلنا الكتابة عندنا وطلبنا من الطرف التاني يرجع."
+    text = "🛑 القطع: رجعنا للنظام القديم\n" + "\n".join(lines) + ("\nقفلنا الكتابة عندنا وطلبنا من الطرف التاني يرجع." if os.environ.get("TOLD") == "1" else "\nقفلنا الكتابة عندنا. المراقب ما بيوصلش لقناة الطرف التاني، فمكتبنا يبلغه في المتابعة الدورية، وهو كمان يرجع لوحده 4 الفجر.")
     req = urllib.request.Request("https://3pi-cron.threepi-ops.workers.dev/owner/alert", data=json.dumps({"key": "cutover:" + ",".join(x["flag"] for x in down), "text": text}).encode(),
                                  headers={"content-type": "application/json", "x-owner-key": os.environ.get("OWNER_KEY", ""), "User-Agent": "3pi-watch"})
     try:

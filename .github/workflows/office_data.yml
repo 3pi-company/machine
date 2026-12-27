@@ -44,7 +44,7 @@ jobs:
           echo "::add-mask::${H#Authorization: Basic }"
           git -c http.extraHeader="$H" clone -q --depth 1 --branch office https://github.com/3pi-company/doom-ops.git repo 2>&1 | tail -1
           [ -d repo/_office ] || { echo "no access to private code"; exit 1; }
-          pip install -q requests pytz openpyxl pandas cryptography 2>&1 | tail -1
+          pip install -q requests pytz openpyxl pandas cryptography xlsxwriter 2>&1 | tail -1
       - name: Gate
         run: |
           # النشر على main مقفول لحد ما يتعمل ملف _office/LIVE (بعد ما الشخصي يقف، عشان ما يبقاش كاتبين)

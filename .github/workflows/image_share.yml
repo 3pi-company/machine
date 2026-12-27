@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       job: { description: "اسم المهمة", required: true }
+      ref: { description: "فرع المهمة", default: "main" }
 concurrency: { group: image-share, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -18,11 +19,12 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       JOB: ${{ inputs.job }}
+      REF: ${{ inputs.ref }}
     steps:
       - run: |
           set -e
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
-          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm >/dev/null 2>&1
+          git -c http.extraHeader="$H" clone -q --depth 1 --branch "$REF" https://github.com/3pi-company/reference-master.git rm >/dev/null 2>&1
           pip install -q boto3 pillow >/dev/null 2>&1
           python3 rm/tools/image_share/share.py "$JOB" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; exit 1; }
           cd rm

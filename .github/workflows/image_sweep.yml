@@ -1,0 +1,56 @@
+# تمشيط الصور (قرار المسؤول 2026-12-28): بعد كل إثراء للكنز بنشوف هل فيه صنف عند أي عميل ناقصه صورة والكنز بقى عنده، ونرفعها.
+# ما بيغيرش صورة موجودة. السجل العام: أعداد فقط.
+name: image-sweep
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "report أو upload", default: "upload" }
+  schedule: [{ cron: "47 5 * * *" }]
+  workflow_run: { workflows: ["ingest-source", "harvest-stage-treasure", "host-treasure-images"], types: [completed] }
+concurrency: { group: image-sweep, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - name: Get data (private)
+        env:
+          DATA: ${{ secrets.C3PI_DATA_TOKEN }}
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; D="Authorization: Basic $(printf 'x-access-token:%s' "$DATA" | base64 -w0)"
+          echo "::add-mask::${H#Authorization: Basic }"; echo "::add-mask::${D#Authorization: Basic }"
+          mkdir w
+          for r in reference-master:rm customers:cust; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/${r%:*}.git w/${r#*:} >/dev/null 2>&1 || { echo "clone failed ${r%:*}"; exit 1; }; done
+          git -c http.extraHeader="$H" clone -q --depth 1 -b data https://github.com/3pi-company/c0001-dashboard.git w/c1 >/dev/null 2>&1 || echo "c0001 data not read"
+          git -c http.extraHeader="$D" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/doom-data.git w/dd >/dev/null 2>&1 || { echo "cannot read data"; exit 1; }
+          git -C w/dd -c http.extraHeader="$D" sparse-checkout set data/vera data/sync_state >/dev/null 2>&1
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Sweep
+        env:
+          MODE: ${{ inputs.mode || 'upload' }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          VERA_JAHEZ_TOKEN: ${{ secrets.VERA_JAHEZ_TOKEN }}
+          VERA_JAHEZ_STORE_ID: ${{ secrets.VERA_JAHEZ_STORE_ID }}
+          DOOM_JAHEZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+          DOOM_JAHEZ_STORE_ID: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+          C1_TOKEN: ${{ secrets.CLIENT_C0001_JAHEZ_TOKEN }}
+          C1_STORE: ${{ secrets.CLIENT_C0001_JAHEZ_STORE_ID }}
+        run: |
+          pip install -q boto3 pillow >/dev/null 2>&1
+          python3 -I w/rm/tools/image_sweep.py "$PWD/w" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; exit 1; }
+      - name: Save report (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          cd w/cust && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/treasure_in/sweep && (git diff --cached --quiet || git commit -qm "image sweep report")
+          for i in 1 2 3; do if git -c http.extraHeader="$H" push -q origin HEAD:main >/dev/null 2>&1; then exit 0; fi; git -c http.extraHeader="$H" pull -q --rebase --autostash origin main >/dev/null 2>&1 || true; done
+          echo "report not saved"

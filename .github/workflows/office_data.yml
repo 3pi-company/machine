@@ -3,9 +3,8 @@ name: office-data
 on:
   workflow_dispatch:
     inputs:
-      stages: { description: "live stock products receipts daily reports", default: "live stock" }
+      stages: { description: "auto | live stock products receipts daily reports", default: "auto" }
       publish: { description: "trial (فرع office-trial) | main | none", default: "trial" }
-      mode: { description: "live | hourly", default: "hourly" }
 concurrency: { group: office-data, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -40,24 +39,30 @@ jobs:
           git -c http.extraHeader="$H" clone -q --depth 1 --branch office https://github.com/3pi-company/doom-ops.git repo 2>&1 | tail -1
           [ -d repo/_office ] || { echo "no access to private code"; exit 1; }
           pip install -q requests pytz openpyxl pandas 2>&1 | tail -1
+      - name: Gate
+        run: |
+          # النشر على main مقفول لحد ما يتعمل ملف _office/LIVE (بعد ما الشخصي يقف، عشان ما يبقاش كاتبين)
+          if [ "${{ inputs.publish }}" = main ] && [ ! -f repo/_office/LIVE ]; then echo "gate closed"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
       - name: Run stages
+        if: env.SKIP != '1'
         run: bash repo/_office/run.sh
       - name: Keep state (private)
-        if: always()
+        if: always() && env.SKIP != '1'
         run: |
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           cd repo && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add -A data doom_trial_report vr_store >/dev/null 2>&1; git diff --cached --quiet && exit 0
-          git commit -q -m "office $STAGES $(date -u +%FT%H:%MZ)"
-          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:office >/dev/null 2>&1 && echo saved && exit 0; git -c http.extraHeader="$H" pull -q --rebase origin office >/dev/null 2>&1; sleep 5; done
+          # commit واحد للحالة بيتعدل كل مرة عشان الريبو ما يكبرش
+          if git log -1 --format=%s | grep -q '^office state'; then git commit -q --amend -m "office state $(date -u +%FT%H:%MZ)"; F=--force; else git commit -q -m "office state $(date -u +%FT%H:%MZ)"; F=; fi
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q $F origin HEAD:office >/dev/null 2>&1 && echo saved && exit 0; sleep 10; done
           echo "state push failed"; exit 1
       - name: Publish board data
-        if: ${{ inputs.publish != 'none' }}
+        if: inputs.publish != 'none' && env.SKIP != '1'
         env:
           T: ${{ secrets.C3PI_DATA_TOKEN }}
-          MODE: ${{ inputs.mode }}
           DEST: ${{ inputs.publish }}
         run: |
+          export MODE="$(cat repo/data/health/office_mode 2>/dev/null || echo hourly)"
           mkdir w && cd w && ln -s ../repo src && ln -s ../repo/vr_store vr_store
           bash ../repo/_office/payload.sh > ../repo/data/health/office_payload.log 2>&1 || { echo "payload failed"; exit 1; }
           H="Authorization: Basic $(printf 'x-access-token:%s' "$T" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
@@ -69,6 +74,7 @@ jobs:
             ( cd ../out && find . -type f | sed 's#^\./##' | while read -r f; do ok=0; while read -r p; do [ -n "$p" ] && case "$f" in "$p"*) ok=1; break;; esac; done < ../repo/_office/publish.txt; [ $ok = 1 ] || rm -f "$f"; done )
           fi
           cp -a ../out/. ./ && git add -A >/dev/null && git diff --cached --quiet && { echo "no change"; exit 0; }
-          git commit -q -m "office $MODE $(date -u +%FT%TZ)"
           F=""; [ "$B" = office-trial ] && F=--force
+          if [ "$MODE" = daily ] && [ "$B" = main ]; then git checkout -q --orphan fresh; F=--force; fi   # ضبط التاريخ مرة كل كام ساعة
+          git commit -q -m "office $MODE $(date -u +%FT%TZ)"
           git -c http.extraHeader="$H" push -q $F origin HEAD:$B >/dev/null 2>&1 && echo "published to $B" || { echo "push failed"; exit 1; }

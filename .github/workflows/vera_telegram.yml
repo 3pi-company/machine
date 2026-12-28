@@ -19,6 +19,14 @@ jobs:
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
     steps:
+      - name: Chat secrets presence (names only)
+        env:
+          A: ${{ secrets.TELEGRAM_TOKEN }}
+          B: ${{ secrets.VERA1_CHAT_ID }}
+          C: ${{ secrets.VERA2_CHAT_ID }}
+          D: ${{ secrets.VERA_FRIEND_CHAT_ID }}
+        run: |
+          for p in "TOKEN:$A" "CHAT1:$B" "CHAT2:$C" "FRIEND:$D"; do [ -n "${p#*:}" ] && echo "secret ${p%%:*}: present" || echo "secret ${p%%:*}: MISSING"; done
       - name: Gate + code (private)
         run: |
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"

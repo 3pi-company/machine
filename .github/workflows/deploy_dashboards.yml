@@ -6,7 +6,8 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | clients | jard | worker | worker_status | demo | hidden | shifty_gc | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | clients | jard | worker | worker_status | demo | hidden | shifty_gc | shifty_client | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
+      client: { description: "for shifty_client: c0012", required: false, default: "" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -64,6 +65,24 @@ jobs:
           cd /tmp/sgc
           npx --yes wrangler@3.114.17 pages project create 3pi-shifty-gc --production-branch=main >/dev/null 2>&1 || true
           npx --yes wrangler@3.114.17 pages deploy . --project-name=3pi-shifty-gc --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
+      - name: Shifty new client
+        if: ${{ inputs.target == 'shifty_client' }}
+        working-directory: rm
+        env:
+          CLIENT: ${{ inputs.client }}
+        run: |
+          set -eo pipefail
+          [[ "$CLIENT" =~ ^c[0-9]{4}$ ]] || { echo "client must look like c0012"; exit 1; }
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          c = json.load(open("private/shifty_clients.json", encoding="utf-8"))[os.environ["CLIENT"]]
+          e = {**os.environ, "SH_RPC": c["rpc"], "SH_TITLE": c["title"], "SH_CODE": c["code"]}
+          sys.exit(subprocess.run(["python3", "tools/build_shifty_gc.py", "/tmp/scl"], env=e).returncode)
+          PY
+          python3 tools/stamp_versions.py /tmp/scl
+          cd /tmp/scl
+          npx --yes wrangler@3.114.17 pages project create "3pi-shifty-$CLIENT" --production-branch=main >/dev/null 2>&1 || true
+          npx --yes wrangler@3.114.17 pages deploy . --project-name="3pi-shifty-$CLIENT" --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
       - name: Board
         if: ${{ inputs.target == 'all' || inputs.target == 'board' }}
         working-directory: rm/board_cf

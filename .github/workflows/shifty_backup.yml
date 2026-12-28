@@ -1,0 +1,27 @@
+# نسخة يومية مشفرة لقاعدة شيفتي في R2 الخاص + تجربة استرجاع (04:43 الرياض). السجل أعداد فقط.
+name: shifty-backup
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "43 1 * * *"
+permissions: { contents: read }
+concurrency: { group: shifty-backup, cancel-in-progress: false }
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: backup and restore test
+        env:
+          PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+          SRC_DB_URL: ${{ secrets.SHIFTY_DST_DB_URL }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_BACKUP_ACCESS_KEY_ID || secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_BACKUP_SECRET_ACCESS_KEY || secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -e
+          sudo apt-get install -y -qq age >/dev/null 2>&1 || { sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq age >/dev/null; }
+          pip install -q boto3
+          B=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0); echo "::add-mask::$B"
+          git -c http.extraHeader="Authorization: Basic $B" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm
+          bash rm/tools/shifty/backup.sh

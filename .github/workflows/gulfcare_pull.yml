@@ -38,6 +38,8 @@ jobs:
           for f in full/cards.json g/catalog.json; do curl -sf -H "Authorization: Bearer $PUSH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/3pi-company/c0011-dashboard/contents/data/$f?ref=data" -o "out/data/$f" || rm -f "out/data/$f"; done
           curl -sf -H "Authorization: Bearer $PUSH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/3pi-company/c0011-dashboard/contents/data/g/stock_history.json?ref=data" -o out/data/g/stock_history.json || rm -f out/data/g/stock_history.json
           python3 rm/tools/gulfcare/pull.py
+          # أسعار ملصقات الرف في شيفتي من نفس السحب (من غير طلب زيادة من جوليب)
+          [ -f out/data/g/catalog.json ] && { python3 -I rm/tools/gulfcare/push_labels.py out/data/g/catalog.json rm/private/shifty_office.json 2>/dev/null || echo "labels push failed"; }
           [ -d out/data/g ] || exit 0
           rm -rf db && mkdir db && cd db && git init -q -b data && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           if git -c http.extraHeader="$H" fetch -q --depth 1 https://github.com/3pi-company/c0011-dashboard.git data 2>/dev/null; then git checkout -q -B data FETCH_HEAD; fi

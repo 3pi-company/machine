@@ -3,7 +3,9 @@ name: hs-page-proof
 on:
   workflow_dispatch:
     inputs:
-      page: { description: "page number", default: "3", required: true }
+      page: { description: "page number", default: "3", required: false }
+      vendor: { description: "branch vendor id", default: "198120", required: false }
+      sku: { description: "item code to check (picks its page)", default: "", required: false }
 permissions: { contents: read }
 jobs:
   run:
@@ -20,6 +22,8 @@ jobs:
           HUNGERSTATION_CLIENT_SECRET: ${{ secrets.DOOM_HUNGERSTATION_CLIENT_SECRET }}
           HS_CHAIN_ID: ${{ secrets.DOOM_HS_CHAIN_ID }}
           PAGE: ${{ inputs.page }}
+          VENDOR: ${{ inputs.vendor }}
+          SKU: ${{ inputs.sku }}
         run: |
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }

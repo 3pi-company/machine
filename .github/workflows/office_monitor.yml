@@ -1,0 +1,29 @@
+# مراقب المكتب (مقترح 5): المواقع والسحب المجدول ومهمة Cloudflare. بينبه المسؤول بس. السجل أعداد فقط.
+name: office-monitor
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "19 */4 * * *"
+permissions: { contents: read, actions: read }
+concurrency: { group: office-monitor, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: check
+        env:
+          PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          OWNER_KEY: ${{ secrets.OWNER_BOARD_KEY }}
+        run: |
+          set -e
+          B=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0); echo "::add-mask::$B"
+          H="Authorization: Basic $B"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm
+          cd rm; python3 tools/office_monitor.py
+          git add -A private/monitor_state.json 2>/dev/null || true
+          git diff --cached --quiet && exit 0
+          git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com
+          git commit -qm "monitor state"
+          for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase >/dev/null 2>&1; git -c http.extraHeader="$H" push -q >/dev/null 2>&1 && break; sleep 10; done

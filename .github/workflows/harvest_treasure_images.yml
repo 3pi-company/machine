@@ -1,0 +1,29 @@
+# صور حصاد المتاجر للكنز (مخزن خاص، محتاجة مراجعة قبل أي استخدام). السجل العام: أعداد فقط.
+name: harvest-treasure-images
+on:
+  workflow_dispatch:
+    inputs:
+      csv_path: { description: "ملف المرشحين داخل الريبو الخاص", required: true }
+permissions: { contents: read }
+concurrency: { group: harvest-treasure-images, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      IN: ${{ inputs.csv_path }}
+    steps:
+      - run: |
+          set -e
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara >/dev/null
+          pip install -q boto3 pillow
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed: $r"; exit 1; }; done
+          python3 -I reference-master/tools/harvest/treasure_images.py "customers/$IN" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; exit 1; }

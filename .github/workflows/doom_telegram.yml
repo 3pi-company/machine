@@ -45,7 +45,7 @@ jobs:
           pip install -q requests pytz openpyxl >/dev/null 2>&1
           case "$SCHED" in "2 9 */5 * *") JOB=inventory;; "4 5 * * 1") JOB=digest;; "23 */6 * * *") JOB=price;; "37 5 1 * *") JOB=tax;; esac
           case "$JOB" in
-            lighting) GITHUB_TOKEN="$STATE_TOKEN" GITHUB_REPOSITORY=3pi-company/doom-data python silent_run.py pharmacist_lighting_reminders.py ;;
+            lighting) GITHUB_TOKEN="$PUSH_TOKEN" GITHUB_REPOSITORY=3pi-company/doom-ops LIGHTING_STATE_BRANCH=office LIGHTING_STATE_PATH=_office/tg_state/lighting.json python silent_run.py pharmacist_lighting_reminders.py ;;
             inventory) python silent_run.py daily_inventory_report_engine.py DOOM ;;
             digest) GITHUB_TOKEN="$ACTIONS_TOKEN" DIGEST_REPO=3pi-company/machine python silent_run.py automation_health_digest.py ;;
             price)

@@ -1,9 +1,8 @@
-# نسخة يومية مشفرة لقاعدة شيفتي في R2 الخاص + تجربة استرجاع (04:43 الرياض). السجل أعداد فقط.
+# نسخة يومية مشفرة لقاعدة شيفتي في R2 الخاص + تجربة استرجاع السجل أعداد فقط.
+# الجدولة اليومية (cron "43 1 * * *" = 04:43 الرياض) متشالة لحد ما المسؤول يضيف سر SHIFTY_DST_DB_URL وتشغيل يدوي ينجح.
 name: shifty-backup
 on:
   workflow_dispatch: {}
-  schedule:
-    - cron: "43 1 * * *"
 permissions: { contents: read }
 concurrency: { group: shifty-backup, cancel-in-progress: false }
 jobs:

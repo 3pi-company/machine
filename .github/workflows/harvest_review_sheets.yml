@@ -22,7 +22,7 @@ jobs:
           echo "::add-mask::$PUSH_TOKEN"
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git code >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
-          python3 -P code/tools/harvest/review_sheets.py "$PWD/out" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; exit 1; }
+          python3 -P code/tools/harvest/review_sheets.py "$PWD/out" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; grep -oE '[a-z_]+\.py", line [0-9]+, in [A-Za-z_<>]+' err.txt | tail -6; exit 1; }
           cd out
           git init -q -b review-harvest
           git add -A

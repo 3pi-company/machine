@@ -1,4 +1,4 @@
-# تقارير تيليجرام فيرا من المكتب (على مخزن المكتب، صفر طلبات لجوليب). مقفولة لحد ملف _office/TG_SOLO في doom-ops.
+# تقارير تيليجرام فيرا من المكتب (على مخزن المكتب، صفر طلبات لجوليب). مقفولة لحد ملف _office/TG_SOLO_VERA في doom-ops (محتاجة VERA1/VERA2/FRIEND_CHAT_ID الأول).
 # السجل العام: أسماء الملفات وأعداد الرسائل بس.
 name: vera-telegram
 on:
@@ -31,7 +31,7 @@ jobs:
         run: |
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
-          if [ ! -f repo/_office/TG_SOLO ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
+          if [ ! -f repo/_office/TG_SOLO_VERA ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
       - if: env.SKIP != '1'
         uses: actions/setup-python@v5
         with: { python-version: "3.10" }

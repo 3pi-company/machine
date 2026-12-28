@@ -1,0 +1,31 @@
+# ورق معاينة لصور الحصاد (مخزن خاص). بيتكتب في فرع مؤقت review-harvest في reference-master الخاص ويتمسح بعد المراجعة. السجل العام: أعداد فقط.
+name: harvest-review-sheets
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: harvest-review-sheets, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - run: |
+          set -e
+          pip install -q boto3 pillow
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git code >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          python3 -P code/tools/harvest/review_sheets.py "$PWD/out" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; exit 1; }
+          cd out
+          git init -q -b review-harvest
+          git add -A
+          git -c user.name=3pi -c user.email=ops@3pico.com commit -q -m "harvest review sheets"
+          git -c http.extraHeader="$H" push -q --force https://github.com/3pi-company/reference-master.git review-harvest >/dev/null 2>&1 || { echo "push failed"; exit 1; }
+          echo pushed

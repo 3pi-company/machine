@@ -1,15 +1,17 @@
-# تنبيهات وتقارير تيليجرام لدوم من ناحية المكتب (تذكير الإنارة، تقرير المخزون كل 5 أيام، ملخص صحة التشغيل الأسبوعي).
+# تنبيهات وتقارير تيليجرام لدوم من ناحية المكتب (تذكير الإنارة، تقرير المخزون كل 5 أيام، ملخص صحة التشغيل الأسبوعي، فحص الأسعار، تقرير الضريبة الشهري).
+# تذكير الإنارة نافذته 5 دقايق، فبيشغله 3pi-cron في معاده (workers/3pi-cron/plan.json) مش جدول GitHub.
 # مقفولة: ما تشتغلش إلا لو ملف _office/TG_SOLO موجود في doom-ops (بعد وقف النسخة التانية عشان الرسالة ما توصلش مرتين).
 # السجل العام: سطر نتيجة بس (silent_run). ممنوع طباعة أي توكن أو محتوى رسالة.
 name: doom-telegram
 on:
   workflow_dispatch:
     inputs:
-      job: { description: "lighting | inventory | digest", default: "lighting" }
+      job: { description: "lighting | inventory | digest | price | tax", default: "lighting" }
   schedule:
-    - cron: "*/5 1-3,13-16 * * *"
     - cron: "2 9 */5 * *"
     - cron: "4 5 * * 1"
+    - cron: "23 */6 * * *"
+    - cron: "37 5 1 * *"
 concurrency:
   group: "doom-telegram-${{ github.event.schedule || inputs.job }}"
   cancel-in-progress: false
@@ -40,11 +42,26 @@ jobs:
           STATE_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
           ACTIONS_TOKEN: ${{ github.token }}
         run: |
-          pip install -q requests pytz >/dev/null 2>&1
-          case "$SCHED" in "2 9 */5 * *") JOB=inventory;; "4 5 * * 1") JOB=digest;; "*/5 1-3,13-16 * * *") JOB=lighting;; esac
+          pip install -q requests pytz openpyxl >/dev/null 2>&1
+          case "$SCHED" in "2 9 */5 * *") JOB=inventory;; "4 5 * * 1") JOB=digest;; "23 */6 * * *") JOB=price;; "37 5 1 * *") JOB=tax;; esac
           case "$JOB" in
             lighting) GITHUB_TOKEN="$STATE_TOKEN" GITHUB_REPOSITORY=3pi-company/doom-data python silent_run.py pharmacist_lighting_reminders.py ;;
             inventory) python silent_run.py daily_inventory_report_engine.py DOOM ;;
             digest) GITHUB_TOKEN="$ACTIONS_TOKEN" DIGEST_REPO=3pi-company/machine python silent_run.py automation_health_digest.py ;;
+            price)
+              # حالة آخر فحص متحفوظة عشان نفس التنبيه ما يتبعتش كل 6 ساعات
+              mkdir -p _office/tg_state
+              if [ -f _office/tg_state/price_watch.json ]; then cp _office/tg_state/price_watch.json data/price_watch.json; fi
+              python silent_run.py price_watch.py
+              cp data/price_watch.json _office/tg_state/price_watch.json
+              git add _office/tg_state/price_watch.json
+              git -c user.name=3pi -c user.email=ops@3pico.com commit -q -m "price watch state" || exit 0
+              H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+              for i in 1 2 3; do
+                git -c http.extraHeader="$H" fetch -q --depth 20 origin office >/dev/null 2>&1 && git -c user.name=3pi -c user.email=ops@3pico.com rebase -q origin/office >/dev/null 2>&1 && git -c http.extraHeader="$H" push -q origin HEAD:office >/dev/null 2>&1 && break
+                git rebase --abort >/dev/null 2>&1 || true
+                sleep 5
+              done ;;
+            tax) python silent_run.py tax_monthly_check.py ;;
             *) echo "unknown job"; exit 1 ;;
           esac

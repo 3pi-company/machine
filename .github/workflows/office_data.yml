@@ -15,6 +15,7 @@ jobs:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
       STAGES: ${{ inputs.stages }}
+      DEST_PUB: ${{ inputs.publish }}
       K_DOOM: ${{ secrets.JULEB_API_KEY_DOOM }}
       K_VERA: ${{ secrets.JULEB_API_KEY_VERA }}
       D_URL: ${{ secrets.JULEB_URL_DOOM }}

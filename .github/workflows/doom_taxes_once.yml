@@ -1,0 +1,43 @@
+# تقرير ضرايب أصناف دوم مرة واحدة (قراءة فقط) بطلب المسؤول. الناتج في ريبو customers الخاص، والسجل أعداد بس.
+name: doom-taxes-once
+on:
+  workflow_dispatch: {}
+concurrency: { group: juleb-reports-doom, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      JULEB_REPORT_USER: ${{ secrets.DOOM_JULEB_REPORT_USER2 }}
+      JULEB_REPORT_PASS: ${{ secrets.DOOM_JULEB_REPORT_PASS2 }}
+      JULEB_REPORT_USER2: ${{ secrets.DOOM_JULEB_REPORT_USER }}
+      JULEB_REPORT_PASS2: ${{ secrets.DOOM_JULEB_REPORT_PASS }}
+      JULEB_ORIGIN: ${{ secrets.JULEB_URL_DOOM }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          for k in PERSONAL_RO_TOKEN PUSH_TOKEN JULEB_REPORT_PASS JULEB_REPORT_PASS2; do echo "::add-mask::${!k}"; done
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo "PAUSED"; exit 0;; esac
+          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && pip install -q requests openpyxl
+          rm -f data/juleb_reports/doom_product_taxes_now.json
+          set +e
+          REPORT_ID=63ff01a38d7b03210d8015f2 OUT_NAME=doom_product_taxes_now FILTERS_JSON=NONE ADDITIONAL_JSON='[{"accessor":"product.taxes_id","title":"Sale Taxes"},{"accessor":"product.supplier_taxes_id","title":"Purchase Taxes"},{"accessor":"product.barcode","title":"Barcode"},{"accessor":"product.write_date","title":"Write Date"}]' python juleb_reporting_client.py > ../r.out 2>&1
+          echo "exit=$?"; set -e
+          cd ..
+          [ -f jdr/data/juleb_reports/doom_product_taxes_now.json ] || { echo no_report; exit 1; }
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          mkdir -p cu/office/doom/shadow/juleb_reports && cp jdr/data/juleb_reports/doom_product_taxes_now.json cu/office/doom/shadow/juleb_reports/
+          python3 -c "import json;d=json.load(open('cu/office/doom/shadow/juleb_reports/doom_product_taxes_now.json'));print('rows',len(d.get('rows') or []),'columns',d.get('columns'))"
+          cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/doom/shadow && (git diff --cached --quiet || git commit -q -m "doom taxes now")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done; echo published

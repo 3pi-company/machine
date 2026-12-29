@@ -1,0 +1,34 @@
+# قراءة شجرة الحسابات من جوليب (قراءة فقط، بطلب يدوي). الكود والنتيجة في الريبو الخاص، وهنا أعداد بس.
+name: doom-accounts-read
+on:
+  workflow_dispatch:
+    inputs:
+      brand: { description: "DOOM | VERA", default: "DOOM" }
+      companies: { description: "أرقام الشركات (فاضي = الافتراضي)", default: "" }
+concurrency: { group: doom-accounts-read, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      BRAND: ${{ inputs.brand }}
+      CO: ${{ inputs.companies }}
+      JULEB_WEB_ORIGIN: ${{ inputs.brand == 'VERA' && secrets.JULEB_URL_VERA || secrets.JULEB_URL_DOOM }}
+      JULEB_DB: ${{ inputs.brand == 'VERA' && secrets.JULEB_DB_VERA || secrets.JULEB_DB_DOOM }}
+      JULEB_RO_USER: ${{ inputs.brand == 'VERA' && secrets.JULEB_USER_VERA || secrets.JULEB_USER_DOOM }}
+      JULEB_RO_PASS: ${{ inputs.brand == 'VERA' && secrets.JULEB_PASS_VERA || secrets.JULEB_PASS_DOOM }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          pip install -q requests; cd repo; [ -n "$CO" ] && export COMPANY_IDS="$CO"
+          python3 _office/accounts_read.py 2>/dev/null || { echo "read failed"; F=1; }
+          git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add -f data/accounting >/dev/null 2>&1; git diff --cached --quiet && { echo "nothing"; exit ${F:-0}; }
+          git commit -q -m "accounts read"
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:office >/dev/null 2>&1 && { echo saved; exit ${F:-0}; }; git -c http.extraHeader="$H" pull -q --rebase >/dev/null 2>&1; sleep 4; done; echo "not saved"; exit 1

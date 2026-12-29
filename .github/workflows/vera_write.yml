@@ -60,7 +60,7 @@ jobs:
           if [ "$KIND" = hs ]; then
             files="_office/vera_hs_write_state.json data/vera_hungerstation_stock_sync_last_run.json data/vera_hungerstation_price_sync.json data/hs_catalog_cache data/hs_price_gate.json data/health/office_vera_hs_write.log"
           else
-            files="_office/vera_jz_write_state.json data/vera_jahez_sync.json data/jahez_cache data/health/office_vera_jz_write.log"
+            files="_office/vera_jz_write_state.json data/vera_jahez_sync.json data/vera_jahez_cancelled_orders.json data/vera_delivery_audit.json data/jahez_cache data/health/office_vera_jz_write.log"
           fi
           for f in $files; do if [ -e "$f" ]; then git add -f "$f" 2>err.txt || echo "state add failed: $f: $(head -c 120 err.txt)"; fi; done
           git diff --cached --quiet 2>/dev/null || git commit -qm "vera write cycle state $(date -u +%FT%TZ)" 2>err.txt || echo "state commit failed: $(head -c 160 err.txt)"

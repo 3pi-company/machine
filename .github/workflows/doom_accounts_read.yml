@@ -50,7 +50,7 @@ jobs:
             C="${CO:-1,8,9,10}"; [[ "$ACC" =~ ^[0-9]*$ ]] || { echo "bad acc"; exit 1; }
             A=""; [ -n "$ACC" ] && A=", [\"account_account.code\", \"ilike\", \"$ACC\"]"
             env MODE=run BRAND=doom REPORT_ID=6b0b117c142f6bd9216f4b32 START="$D_FROM" ${D_TO:+END="$D_TO"} OUT_NAME=gl_tmp \
-              FILTERS_JSON="[[\"account_move_line.date\", \">=\", \"{FROM}\"], [\"account_move_line.date\", \"<=\", \"{TO}\"], [\"account_move_line.company_id\", \"in\", [$C]]$A]" \
+              FILTERS_JSON="[[\"account_move_line.date\", \">=\", \"$D_FROM\"], [\"account_move_line.date\", \"<=\", \"${D_TO:-$(date -u +%F)}\"], [\"account_move_line.company_id\", \"in\", [$C]]$A, [\"POSTED_FILTER\", null, true], [\"UNRECONCILED_FILTER\", null, false]]" \
               python3 juleb_reporting_client.py > gl.log 2>&1 || { echo "gl failed"; F=1; tail -c 1500 gl.log > data/accounting/gl_error.txt; }
             rm -f gl.log; [ -f data/juleb_reports/gl_tmp.json ] && mv data/juleb_reports/gl_tmp.json "data/accounting/gl_${C//,/-}_${ACC:-all}_${D_FROM}_${D_TO:-now}.json" && echo "gl ok"
           else python3 _office/accounts_read.py 2>/dev/null || { echo "read failed"; F=1; }; fi

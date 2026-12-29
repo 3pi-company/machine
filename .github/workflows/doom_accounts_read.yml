@@ -1,4 +1,4 @@
-# قراءة شجرة الحسابات من جوليب (قراءة فقط، بطلب يدوي). الكود والنتيجة في الريبو الخاص، وهنا أعداد بس.
+# قراءة شجرة الحسابات من جوليب (قراءة فقط، بطلب يدوي ومرة في اليوم). الكود والنتيجة في الريبو الخاص، وهنا أعداد بس.
 name: doom-accounts-read
 on:
   workflow_dispatch:
@@ -48,6 +48,12 @@ jobs:
             rm -f tb.log; [ -f data/juleb_reports/trial_balance_tmp.json ] && mv data/juleb_reports/trial_balance_tmp.json "data/accounting/tb_${D_FROM}_${D_TO:-now}.json" && echo "tb ok"
           elif [ "$MODE_IN" = moves ]; then MOVES_FROM="$D_FROM" MOVES_TO="$D_TO" python3 _office/accounts_read.py 2>err.log || { echo "moves failed"; F=1; tail -1 err.log | cut -c1-120; }; rm -f err.log
           elif [ "$MODE_IN" = daily ] || [ "$MODE_IN" = receipt ]; then [ "$MODE_IN" = receipt ] && export RECEIPT="$RCPT"; python3 _office/accounts_daily.py 2>err.log || { echo "daily failed"; F=1; tail -1 err.log | cut -c1-120; }; rm -f err.log
+            # بناء ملف العرض ونشره على فرع خاص بنسخة واحدة (من غير طلبات زيادة)
+            if [ "$MODE_IN" = daily ] && [ -z "$F" ]; then
+              if python3 _office/accounts_build.py 2>err.log; then
+                mkdir ../pub && cp data/accounting/report.json ../pub/doom.json && ( cd ../pub && git init -q -b acc-data && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add doom.json && git commit -q -m data && git -c http.extraHeader="$H" push -q -f https://github.com/3pi-company/reference-master.git acc-data >/dev/null 2>&1 ) && echo published || { echo "publish failed"; F=1; }
+              else echo "build failed"; tail -1 err.log | cut -c1-120; F=1; fi; rm -f err.log
+            fi
           else python3 _office/accounts_read.py 2>/dev/null || { echo "read failed"; F=1; }; fi
           git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add -f data/accounting >/dev/null 2>&1; git diff --cached --quiet && { echo "nothing"; exit ${F:-0}; }

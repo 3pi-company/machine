@@ -28,10 +28,12 @@ jobs:
           REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
           git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
           cd jdr && pip install -q requests openpyxl
-          rm -f data/juleb_reports/doom_product_taxes_now.json
-          set +e
-          REPORT_ID=63ff01a38d7b03210d8015f2 OUT_NAME=doom_product_taxes_now FILTERS_JSON=NONE ADDITIONAL_JSON='[{"accessor":"product.taxes_id","title":"Sale Taxes"},{"accessor":"product.supplier_taxes_id","title":"Purchase Taxes"},{"accessor":"product.barcode","title":"Barcode"},{"accessor":"product.write_date","title":"Write Date"}]' python juleb_reporting_client.py > ../r.out 2>&1
-          echo "exit=$?"; set -e
+          run() { rm -f data/juleb_reports/doom_product_taxes_now.json data/juleb_api/reporting_client_result.json
+            set +e; REPORT_ID=63ff01a38d7b03210d8015f2 OUT_NAME=doom_product_taxes_now FILTERS_JSON=NONE ADDITIONAL_JSON="$1" WAIT_S=600 python juleb_reporting_client.py > ../r.out 2>&1; echo "exit=$?"; set -e
+            python3 -c "import json;r=json.load(open('data/juleb_api/reporting_client_result.json'));g=r.get('generate') or {};print('gen status',g.get('status'),'records',g.get('records'),'errors',[str(e)[:160] for e in (g.get('errors') or [])],str(g.get('error'))[:160],'data_errors',str(g.get('data_errors'))[:160])" || true; }
+          A='{"accessor":"product.taxes_id","title":"Sale Taxes"},{"accessor":"product.barcode","title":"Barcode"}'
+          run "[$A,{\"accessor\":\"product.supplier_taxes_id\",\"title\":\"Purchase Taxes\"}]"
+          [ -f data/juleb_reports/doom_product_taxes_now.json ] || run "[$A]"
           cd ..
           [ -f jdr/data/juleb_reports/doom_product_taxes_now.json ] || { echo no_report; exit 1; }
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"

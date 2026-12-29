@@ -108,7 +108,7 @@ jobs:
             cp -a ../out/. ./ && git add -A >/dev/null && git diff --cached --quiet && { echo "no change"; exit 0; }
             F=""; [ "$B" = office-trial ] && F=--force
             # ضبط التاريخ (force) بس بعد ما يبقى المكتب هو الكاتب الوحيد: ملف _office/SOLO
-            if [ "$MODE" = daily ] && [ "$B" = main ] && [ -f "$GITHUB_WORKSPACE/repo/_office/SOLO" ]; then git checkout -q --orphan fresh; F=--force; fi
+            if [ "$MODE" = daily ] && [ "$B" = main ] && [ -f "$GITHUB_WORKSPACE/repo/_office/SOLO" ]; then git checkout -q --orphan fresh; F=--force-with-lease; fi
             git commit -q -m "office $MODE $(date -u +%FT%TZ)"
             git -c http.extraHeader="$H" push -q $F origin HEAD:$B >/dev/null 2>&1 && { echo "published to $B"; exit 0; }
             sleep 20

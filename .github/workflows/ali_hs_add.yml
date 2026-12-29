@@ -16,6 +16,7 @@ jobs:
       VENDOR_ID: ${{ secrets.CLIENT_C0001_HUNGERSTATION_VENDOR_ID }}
       PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
       MODE: ${{ inputs.mode }}
+      BATCH: "25"
     steps:
       - run: |
           set -e

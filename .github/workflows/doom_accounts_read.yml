@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       brand: { description: "DOOM | VERA", default: "DOOM" }
-      mode: { description: "chart | tb (ميزان المراجعة) | moves (الحركة مجمعة: 3 طلبات)", default: "chart" }
+      mode: { description: "chart | tb (ميزان المراجعة) | moves (الحركة مجمعة: 3 طلبات) | daily (الحسابات العامة) | receipt", default: "chart" }
       from: { description: "بداية ميزان المراجعة", default: "2026-01-01" }
       to: { description: "نهاية ميزان المراجعة (فاضي = النهارده)", default: "" }
+      receipt: { description: "رقم الاستلام (mode=receipt)", default: "" }
       companies: { description: "أرقام الشركات (فاضي = الافتراضي)", default: "" }
 concurrency: { group: doom-accounts-read, cancel-in-progress: false }
 permissions: { contents: read }
@@ -22,6 +23,7 @@ jobs:
       MODE_IN: ${{ inputs.mode }}
       D_FROM: ${{ inputs.from }}
       D_TO: ${{ inputs.to }}
+      RCPT: ${{ inputs.receipt }}
       JULEB_REPORT_USER: ${{ inputs.brand != 'VERA' && secrets.DOOM_JULEB_REPORT_USER || '' }}
       JULEB_REPORT_PASS: ${{ inputs.brand != 'VERA' && secrets.DOOM_JULEB_REPORT_PASS || '' }}
       JULEB_REPORT_USER2: ${{ inputs.brand != 'VERA' && secrets.DOOM_JULEB_REPORT_USER2 || '' }}
@@ -45,6 +47,7 @@ jobs:
               python3 juleb_reporting_client.py > tb.log 2>&1 || { echo "tb failed"; F=1; tail -c 1500 tb.log > data/accounting/tb_error.txt; }
             rm -f tb.log; [ -f data/juleb_reports/trial_balance_tmp.json ] && mv data/juleb_reports/trial_balance_tmp.json "data/accounting/tb_${D_FROM}_${D_TO:-now}.json" && echo "tb ok"
           elif [ "$MODE_IN" = moves ]; then MOVES_FROM="$D_FROM" MOVES_TO="$D_TO" python3 _office/accounts_read.py 2>err.log || { echo "moves failed"; F=1; tail -1 err.log | cut -c1-120; }; rm -f err.log
+          elif [ "$MODE_IN" = daily ] || [ "$MODE_IN" = receipt ]; then [ "$MODE_IN" = receipt ] && export RECEIPT="$RCPT"; python3 _office/accounts_daily.py 2>err.log || { echo "daily failed"; F=1; tail -1 err.log | cut -c1-120; }; rm -f err.log
           else python3 _office/accounts_read.py 2>/dev/null || { echo "read failed"; F=1; }; fi
           git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add -f data/accounting >/dev/null 2>&1; git diff --cached --quiet && { echo "nothing"; exit ${F:-0}; }

@@ -1,0 +1,49 @@
+# بوت مقارنة عروض الموردين (دوم): الأزرار على وركر الجدولة، وهنا المقارنة نفسها وتسجيل الـwebhook. السجل العام أعداد بس.
+name: quote-bot
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "run | setwebhook | info", required: false, default: "run" }
+concurrency: { group: quote-bot, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      T: ${{ secrets.PUSH_TOKEN }}
+      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      TELEGRAM_TOKEN_DOOM: ${{ secrets.TELEGRAM_TOKEN_DOOM }}
+      TELEGRAM_CHAT_ID_DOOM: ${{ secrets.TELEGRAM_CHAT_ID_DOOM }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_API_KEY_spare: ${{ secrets.GEMINI_API_KEY2 }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - name: Webhook
+        if: ${{ inputs.mode != 'run' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, urllib.request
+          tok = os.environ["TELEGRAM_TOKEN_DOOM"].strip()
+          def call(m, body=None):
+              r = urllib.request.Request(f"https://api.telegram.org/bot{tok}/{m}", data=json.dumps(body or {}).encode(), headers={"content-type": "application/json"})
+              return json.load(urllib.request.urlopen(r, timeout=30))
+          if os.environ["MODE"] == "setwebhook":
+              j = call("setWebhook", {"url": "https://3pi-cron.threepi-ops.workers.dev/tg-quote", "secret_token": hashlib.sha256(tok.encode()).hexdigest(),
+                                      "max_connections": 1, "allowed_updates": ["message", "callback_query"]})
+              print("setWebhook:", j.get("ok"), j.get("description"))
+          i = call("getWebhookInfo").get("result", {})
+          print("webhook ours:", str(i.get("url", "")).endswith("/tg-quote"), "pending:", i.get("pending_update_count"), "last_error:", i.get("last_error_message"))
+          PY
+      - uses: actions/setup-python@v5
+        if: ${{ inputs.mode == 'run' }}
+        with: { python-version: "3.12" }
+      - name: Compare
+        if: ${{ inputs.mode == 'run' }}
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$T" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          pip install -q requests pandas xlsxwriter openpyxl xlrd >/dev/null 2>&1
+          cd repo && python3 _office/quote_run.py > /tmp/q.log 2>&1; rc=$?
+          grep "^qbot:" /tmp/q.log || echo "no summary (rc=$rc)"; exit $rc

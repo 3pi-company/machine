@@ -149,6 +149,9 @@ jobs:
       - name: Worker 3pi-cron (الأسرار الموجودة بتتحفظ، ومسار workers.dev ما بيتلمسش)
         if: ${{ inputs.target == 'worker' }}
         working-directory: rm
+        env:
+          TELEGRAM_TOKEN_DOOM: ${{ secrets.TELEGRAM_TOKEN_DOOM }}
+          TELEGRAM_CHAT_ID_DOOM: ${{ secrets.TELEGRAM_CHAT_ID_DOOM }}
         run: |
           set -o pipefail
           node --check workers/3pi-cron/worker.js

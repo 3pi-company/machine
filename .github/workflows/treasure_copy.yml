@@ -1,0 +1,47 @@
+# نسخة من أرشيف صور الكنز لريبو الكنز الخاص (Releases). يدوي. السجل: أسماء الأجزاء وأحجامها بس.
+name: treasure-copy
+on: { workflow_dispatch: {} }
+concurrency: { group: treasure-copy, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      T: ${{ secrets.PUSH_TOKEN }}
+    steps:
+      - name: copy
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys, urllib.request, urllib.error
+          T = os.environ["T"]; SRC, DST, STAG, DTAG = "3pi-company/source-archive", "3pi-company/treasure-archive", "final-exit-2026-12-27", "treasure-2026-12-27"
+          H = {"Authorization": "Bearer " + T, "Accept": "application/vnd.github+json", "User-Agent": "3pi-office"}
+          def api(path, data=None):
+              r = urllib.request.Request("https://api.github.com/" + path, data=json.dumps(data).encode() if data else None, headers=H)
+              return json.load(urllib.request.urlopen(r, timeout=60))
+          src = api(f"repos/{SRC}/releases/tags/{STAG}")
+          try:
+              dst = api(f"repos/{DST}/releases/tags/{DTAG}")
+          except urllib.error.HTTPError as e:
+              if e.code != 404: raise
+              try:
+                  dst = api(f"repos/{DST}/releases", {"tag_name": DTAG, "name": "صور الكنز 27-12"})
+              except urllib.error.HTTPError as e2:
+                  print("cannot create release:", e2.code); sys.exit(1)
+          have = {a["name"]: a["size"] for a in dst.get("assets", [])}
+          want = [a for a in src["assets"] if a["name"].startswith("img")]
+          bad = 0
+          for a in want:
+              n = a["name"]
+              if have.get(n) == a["size"]: print(n, "already"); continue
+              subprocess.run(["curl", "-sSfL", "-H", "Authorization: Bearer " + T, "-H", "Accept: application/octet-stream", "-o", n, a["url"]], check=True)
+              up = dst["upload_url"].split("{")[0] + "?name=" + n
+              p = subprocess.run(["curl", "-sS", "-o", "resp.json", "-w", "%{http_code}", "-H", "Authorization: Bearer " + T,
+                                  "-H", "Content-Type: application/octet-stream", "-X", "POST", "-T", n, up], capture_output=True, text=True)
+              ok = p.stdout.strip() == "201" and json.load(open("resp.json")).get("size") == os.path.getsize(n) == a["size"]
+              print(n, a["size"] // 1048576, "MB", "ok" if ok else "FAILED " + p.stdout[:3]); bad += 0 if ok else 1
+              os.remove(n)
+          total = api(f"repos/{DST}/releases/tags/{DTAG}")["assets"]
+          print("assets now:", len(total), "of", len(want))
+          sys.exit(1 if bad else 0)
+          PY

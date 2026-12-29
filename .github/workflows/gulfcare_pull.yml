@@ -35,7 +35,7 @@ jobs:
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           mkdir -p out/data/g out/data/full
           # الكاش المتراكم (الكروت) وملف الماسح من السحب اللي فات
-          for f in full/cards.json g/catalog.json; do curl -sf -H "Authorization: Bearer $PUSH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/3pi-company/c0011-dashboard/contents/data/$f?ref=data" -o "out/data/$f" || rm -f "out/data/$f"; done
+          for f in full/cards.json full/sales_cache.json g/catalog.json; do curl -sf -H "Authorization: Bearer $PUSH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/3pi-company/c0011-dashboard/contents/data/$f?ref=data" -o "out/data/$f" || rm -f "out/data/$f"; done
           curl -sf -H "Authorization: Bearer $PUSH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/3pi-company/c0011-dashboard/contents/data/g/stock_history.json?ref=data" -o out/data/g/stock_history.json || rm -f out/data/g/stock_history.json
           python3 rm/tools/gulfcare/pull.py
           # أسعار ملصقات الرف في شيفتي من نفس السحب (من غير طلب زيادة من جوليب)

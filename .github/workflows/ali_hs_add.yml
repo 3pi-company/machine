@@ -3,7 +3,7 @@ name: ali-hs-add
 on:
   workflow_dispatch:
     inputs:
-      mode: { description: "check | plan | apply", default: "check" }
+      mode: { description: "check | plan | apply | auto", default: "check" }
 concurrency: { group: ali-hs, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:

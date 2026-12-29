@@ -4,9 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       brand: { description: "DOOM | VERA", default: "DOOM" }
-      mode: { description: "chart | tb (ميزان المراجعة، تقرير واحد)", default: "chart" }
+      mode: { description: "chart | tb (ميزان المراجعة) | gl (دفتر الأستاذ)", default: "chart" }
       from: { description: "بداية ميزان المراجعة", default: "2026-01-01" }
       to: { description: "نهاية ميزان المراجعة (فاضي = النهارده)", default: "" }
+      acc: { description: "gl: جزء من كود الحساب (فاضي = كل الحسابات، والمدة لازم تبقى قصيرة)", default: "" }
       companies: { description: "أرقام الشركات (فاضي = الافتراضي)", default: "" }
 concurrency: { group: doom-accounts-read, cancel-in-progress: false }
 permissions: { contents: read }
@@ -20,6 +21,7 @@ jobs:
       BRAND: ${{ inputs.brand }}
       CO: ${{ inputs.companies }}
       MODE_IN: ${{ inputs.mode }}
+      ACC: ${{ inputs.acc }}
       D_FROM: ${{ inputs.from }}
       D_TO: ${{ inputs.to }}
       JULEB_REPORT_USER: ${{ inputs.brand != 'VERA' && secrets.DOOM_JULEB_REPORT_USER || '' }}
@@ -44,6 +46,13 @@ jobs:
               FILTERS_JSON="[[\"account_move.date\", \"<\", \"{FROM}\"], [\"account_move.date\", \">=\", \"{FROM}\"], [\"account_move.date\", \"<=\", \"{TO}\"], [\"aml.company_id\", \"in\", [$C]]]" \
               python3 juleb_reporting_client.py > tb.log 2>&1 || { echo "tb failed"; F=1; tail -c 1500 tb.log > data/accounting/tb_error.txt; }
             rm -f tb.log; [ -f data/juleb_reports/trial_balance_tmp.json ] && mv data/juleb_reports/trial_balance_tmp.json "data/accounting/tb_${D_FROM}_${D_TO:-now}.json" && echo "tb ok"
+          elif [ "$MODE_IN" = gl ]; then
+            C="${CO:-1,8,9,10}"; [[ "$ACC" =~ ^[0-9]*$ ]] || { echo "bad acc"; exit 1; }
+            A=""; [ -n "$ACC" ] && A=", [\"account_account.code\", \"ilike\", \"$ACC\"]"
+            env MODE=run BRAND=doom REPORT_ID=6b0b117c142f6bd9216f4b32 START="$D_FROM" ${D_TO:+END="$D_TO"} OUT_NAME=gl_tmp \
+              FILTERS_JSON="[[\"account_move_line.date\", \">=\", \"{FROM}\"], [\"account_move_line.date\", \"<=\", \"{TO}\"], [\"account_move_line.company_id\", \"in\", [$C]]$A]" \
+              python3 juleb_reporting_client.py > gl.log 2>&1 || { echo "gl failed"; F=1; tail -c 1500 gl.log > data/accounting/gl_error.txt; }
+            rm -f gl.log; [ -f data/juleb_reports/gl_tmp.json ] && mv data/juleb_reports/gl_tmp.json "data/accounting/gl_${C//,/-}_${ACC:-all}_${D_FROM}_${D_TO:-now}.json" && echo "gl ok"
           else python3 _office/accounts_read.py 2>/dev/null || { echo "read failed"; F=1; }; fi
           git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add -f data/accounting >/dev/null 2>&1; git diff --cached --quiet && { echo "nothing"; exit ${F:-0}; }

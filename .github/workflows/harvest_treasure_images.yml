@@ -3,13 +3,25 @@ name: harvest-treasure-images
 on:
   workflow_dispatch:
     inputs:
-      csv_path: { description: "ملف المرشحين داخل الريبو الخاص", required: true }
+      csv_path: { description: "ملف مرشحين أو أكتر (بفواصل) داخل الريبو الخاص", required: true }
 permissions: { contents: read }
 concurrency: { group: harvest-treasure-images, cancel-in-progress: false }
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { files: "${{ steps.p.outputs.files }}" }
+    env: { IN: "${{ inputs.csv_path }}" }
+    steps:
+      - id: p
+        run: python3 -c 'import os,json;print("files="+json.dumps([x.strip() for x in os.environ["IN"].split(",") if x.strip()]))' >> "$GITHUB_OUTPUT"
   run:
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: { file: "${{ fromJSON(needs.plan.outputs.files) }}" }
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -17,7 +29,7 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
-      IN: ${{ inputs.csv_path }}
+      IN: ${{ matrix.file }}
     steps:
       - run: |
           set -e

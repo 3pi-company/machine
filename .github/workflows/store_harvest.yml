@@ -5,13 +5,14 @@ on:
     inputs:
       stores: { description: "نطاقات مفصولة بفواصل", default: "" }
       mode: { description: "detect | pilot | full", default: "pilot" }
-      limit: { description: "حد الأصناف للتجربة", default: "150" }
+      limit: { description: "حد الأصناف (للسحب الكامل اكتب رقم كبير)", default: "150" }
+      force: { description: "1 = اسحب حتى لو المتجر اتحصد قبل كده", default: "" }
 permissions: { contents: read }
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs: { stores: "${{ steps.p.outputs.stores }}" }
-    env: { PUSH_TOKEN: "${{ secrets.PUSH_TOKEN }}", STORES: "${{ inputs.stores }}" }
+    env: { PUSH_TOKEN: "${{ secrets.PUSH_TOKEN }}", STORES: "${{ inputs.stores }}", FORCE: "${{ inputs.force }}" }
     steps:
       - id: p
         run: |
@@ -23,7 +24,7 @@ jobs:
           out=[]
           for d in [x.strip().lower() for x in os.environ["STORES"].split(",") if x.strip()]:
               n=re.sub(r"[^a-z0-9]","",d)
-              if n in done or any(n.startswith(x) or x.startswith(n) for x in done if len(x)>8): print("skip (already harvested):",d,file=__import__("sys").stderr); continue
+              if os.environ.get("FORCE") != "1" and (n in done or any(n.startswith(x) or x.startswith(n) for x in done if len(x)>8)): print("skip (already harvested):",d,file=__import__("sys").stderr); continue
               out.append(d)
           print("stores="+json.dumps(out))
           PY
@@ -38,6 +39,7 @@ jobs:
       matrix: { store: "${{ fromJSON(needs.plan.outputs.stores) }}" }
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      DETAILS_MAX: "15000"
     steps:
       - run: |
           set -e

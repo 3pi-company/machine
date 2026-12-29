@@ -52,11 +52,36 @@ def main():
         now - timedelta(days=backfill_days),
     )
     store = None
+    # سحب تراكمي (طلب المسؤول 2026-11-26 + رد المرجع v29): لو فيه مخزن سابق، بنسحب آخر INCR_HOURS ساعة بس (الافتراضي 48،
+    # عشان تتلقط الحالات اللي اتغيرت والتكلفة اللي بتتحسب بعد قفل الجلسة) وندمجها مع المخزن. والسحب الكامل (60 يوم) مرة كل 24 ساعة.
+    prev_store = None
+    if os.path.exists("data/rest_store/pos_store.json"):
+        try:
+            prev_store = json.load(open("data/rest_store/pos_store.json", encoding="utf-8"))
+        except Exception:
+            prev_store = None
+    def _pt(v):
+        try:
+            return datetime.strptime(str(v)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    full_at = _pt((prev_store or {}).get("full_at"))
+    full = (prev_store is None or not full_at or (now - full_at) > timedelta(hours=24) or os.environ.get("FULL_PULL") == "1")
+    # تخفيف الحمل على جوليب (2026-12-30): الدورة العادية = الفواتير الجديدة بس (من آخر سحبة ناقص 3 ساعات).
+    # نافذة الـ48 ساعة (إلغاء ومرتجع وسيشنز وطرق دفع وتفاصيل أصناف) مرة في الساعة، والسحب الكامل مرة في اليوم.
+    wide_at, last_at = _pt((prev_store or {}).get("wide_at")), _pt((prev_store or {}).get("synced_at_utc"))
+    fast = not full and bool(wide_at and last_at) and (now - wide_at) < timedelta(minutes=55) and os.environ.get("WIDE_PULL") != "1"
+    fetch_from = start if full else max(start, now - timedelta(hours=int(os.environ.get("INCR_HOURS", "48"))))
+    if fast:
+        fetch_from = max(fetch_from, min(last_at, now) - timedelta(hours=3))
+    known = (prev_store or {}).get("products_info") or {}
+    rep["mode"] = "full" if full else ("fast" if fast else "incremental")
+    rep["fetch_from_utc"] = fetch_from.strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
         rep["login"] = s.login(env("DB"), env("USER"), env("PASS"))
-        pms = s.read_all("pos.payment.method", [], F["pos.payment.method"])
-        sessions = s.read_all("pos.session", [["start_at", ">=", (start - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")]], F["pos.session"])
-        dom = [["date_order", ">=", start.strftime("%Y-%m-%d %H:%M:%S")]]
+        pms = [] if fast else s.read_all("pos.payment.method", [], F["pos.payment.method"])
+        sessions = [] if fast else s.read_all("pos.session", [["start_at", ">=", (fetch_from - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")]], F["pos.session"])
+        dom = [["date_order", ">=", fetch_from.strftime("%Y-%m-%d %H:%M:%S")]]
         for extra in F["pos.order+"]:
             try:
                 orders = s.read_all("pos.order", dom, F["pos.order"] + extra)
@@ -87,7 +112,7 @@ def main():
         prod_names = {str(l["product_id"][0]): l["product_id"][1] for l in lines if isinstance(l.get("product_id"), list) and len(l["product_id"]) > 1}
         products = {}
         try:  # الفئة والتكلفة الحالية للأصناف اللي اتباعت بس (طلب لكل 500 صنف)
-            pids = sorted({int(k) for k in prod_names})
+            pids = sorted({int(k) for k in prod_names if not (fast and k in known)})   # في الدورة العادية: الأصناف الجديدة بس
             for i in range(0, len(pids), 500):
                 for p in s.read_all("product.product", [["id", "in", pids[i:i + 500]]], F["product.product"]):
                     c = p.get("categ_id")
@@ -97,6 +122,8 @@ def main():
         except jw.ReadOnlyStop as e:
             rep["note_products"] = "تفاصيل الأصناف مش متاحة: " + str(e)[:60]
         for k, n in prod_names.items():
+            if fast and k in known:
+                continue
             products.setdefault(k, {"cat": "—", "cost": 0, "price": 0})["n"] = n
         rep["checks"] = [{"model": m, "rows": n} for m, n in
                          [("pos.payment.method", len(pms)), ("pos.session", len(sessions)), ("pos.order", len(orders)),
@@ -112,13 +139,34 @@ def main():
                         "payments_sum_matches_total": sum(1 for o in live if abs(by_p[o["id"]] - (o.get("amount_total") or 0)) <= 0.05)}
         days = Counter(datetime.strptime(o["date_order"][:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone(RIYADH).date().isoformat() for o in live)
         rep["orders_per_riyadh_day"] = dict(sorted(days.items()))
-        pmn = {p["id"]: p.get("name") for p in pms}
+        old_pm = (prev_store or {}).get("payment_methods") or {}
+        if fast and any(str(m2o(p.get("payment_method_id"))) not in old_pm for p in pays):   # طريقة دفع جديدة: القايمة تتقري دلوقتي
+            pms = s.read_all("pos.payment.method", [], F["pos.payment.method"])
+        pm_all = {str(p["id"]): {"id": p["id"], "name": p.get("name")} for p in pms} or old_pm
+        pmn = {v["id"]: v.get("name") for v in pm_all.values()}
         rep["payments_by_method_count"] = dict(Counter(pmn.get(m2o(p["payment_method_id"]), "?") for p in pays))
         rep["companies"] = rep["login"]["companies"]
-        store = {"version": 1, "source": "web_session", "orders": slim(orders), "lines": slim(lines), "payments": slim(pays),
-                 "payment_methods": {str(p["id"]): {"id": p["id"], "name": p.get("name")} for p in pms},
-                 "sessions": slim(sessions), "lines_final": [], "synced_at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                 "users": {k: {"id": int(k), "name": v} for k, v in user_names.items()}, "products_info": products, "partner_names": partner_names}
+        o_new, l_new, p_new = slim(orders), slim(lines), slim(pays)
+        users = {k: {"id": int(k), "name": v} for k, v in user_names.items()}
+        sess_all = slim(sessions)
+        if not full and prev_store:
+            cut = start.strftime("%Y-%m-%d %H:%M:%S")
+            keep_o = {k: v for k, v in (prev_store.get("orders") or {}).items() if str(v.get("date_order") or "") >= cut and k not in o_new}
+            keep_ids = {int(k) for k in keep_o}
+            keep_l = {k: v for k, v in (prev_store.get("lines") or {}).items() if m2o(v.get("order_id")) in keep_ids}
+            keep_p = {k: v for k, v in (prev_store.get("payments") or {}).items() if m2o(v.get("pos_order_id")) in keep_ids}
+            o_new, l_new, p_new = {**keep_o, **o_new}, {**keep_l, **l_new}, {**keep_p, **p_new}
+            sess_all = {**(prev_store.get("sessions") or {}), **sess_all}
+            products = {**(prev_store.get("products_info") or {}), **products}
+            users = {**(prev_store.get("users") or {}), **users}
+            partner_names = {**(prev_store.get("partner_names") or {}), **partner_names}
+        rep["store_totals"] = {"orders": len(o_new), "lines": len(l_new), "payments": len(p_new)}
+        store = {"version": 1, "source": "web_session", "orders": o_new, "lines": l_new, "payments": p_new,
+                 "payment_methods": pm_all,
+                 "sessions": sess_all, "lines_final": [], "synced_at_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "wide_at": (prev_store or {}).get("wide_at") if fast else now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "full_at": now.strftime("%Y-%m-%dT%H:%M:%SZ") if full else (prev_store or {}).get("full_at"),
+                 "users": users, "products_info": products, "partner_names": partner_names}
         rep["saved"] = True
     except (jw.ReadOnlyStop, jw.ReadOnlyViolation) as e:
         rep["stopped"] = f"{type(e).__name__}: {e}"

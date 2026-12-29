@@ -112,8 +112,16 @@ def main():
             raise Stop("PLATFORM_PAUSE")
         if not base or not key: raise Stop("secrets missing")
         c = C(base, key)
-        store["sessions"] = {str(s["id"]): s for s in fetch_all(c, "/api/v1/pos/session", "session")}
-        store["payment_methods"] = {str(p["id"]): p for p in fetch_all(c, "/api/v1/pos/payment-method", "payment_method")}
+        # تخفيف الحمل على جوليب (2026-12-30): السيشنز مرة في الساعة وطرق الدفع كل 12 ساعة، أو فورًا لو ظهرت فاتورة على رقم جديد
+        stale = lambda k, mins: (now - (parse(meta.get(k)) or datetime(2000, 1, 1, tzinfo=timezone.utc))) > timedelta(minutes=mins)
+        def load_sessions():
+            store["sessions"] = {str(s["id"]): s for s in fetch_all(c, "/api/v1/pos/session", "session")}
+            meta["sessions_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
+        def load_methods():
+            store["payment_methods"] = {str(p["id"]): p for p in fetch_all(c, "/api/v1/pos/payment-method", "payment_method")}
+            meta["methods_at"] = now.strftime("%Y-%m-%d %H:%M:%S")
+        if stale("sessions_at", 55) or not store.get("sessions"): load_sessions()
+        if stale("methods_at", 12 * 60 - 5) or not store.get("payment_methods"): load_methods()
         if (now - (parse(meta.get("users_at")) or datetime(2000, 1, 1, tzinfo=timezone.utc))) > timedelta(minutes=55) \
                 or not any("name" in u for u in store.get("users", {}).values()):
             store["users"] = {str(u["id"]): u for u in fetch_all(c, "/api/v1/resources/res-users", "user")}
@@ -143,6 +151,8 @@ def main():
         known_lines = {str(l.get("order_id")) for l in store["lines"].values()}
         new = [o for o in orders if str(o["id"]) not in known_lines]
         for o in orders: store["orders"][str(o["id"])] = o
+        if meta.get("sessions_at") != now.strftime("%Y-%m-%d %H:%M:%S") and any(str(o.get("session_id")) not in store["sessions"] for o in new):
+            load_sessions()
         closed = {sid for sid, s in store["sessions"].items() if s.get("stop_at")}
         final = set(store.get("lines_final", []))
         to_final = [o for o in store["orders"].values() if str(o["id"]) not in final and str(o.get("session_id")) in closed
@@ -153,6 +163,9 @@ def main():
             for p in fetch_all(c, f"/api/v1/pos/order/{oid}/payment", "payment"): store["payments"][str(p["id"])] = p
             if str(o.get("session_id")) in closed: final.add(str(oid))
         h["new_orders"] = len(new)
+        if new and meta.get("methods_at") != now.strftime("%Y-%m-%d %H:%M:%S") \
+                and any(str(p.get("payment_method_id")) not in store["payment_methods"] for p in store["payments"].values()):
+            load_methods()
         for o in to_final:
             if c.used + 1 > CAP: break
             for l in fetch_all(c, f"/api/v1/pos/order/{o['id']}/line", "line"): store["lines"][str(l["id"])] = l

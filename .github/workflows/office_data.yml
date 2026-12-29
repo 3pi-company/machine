@@ -104,7 +104,8 @@ jobs:
             if [ "$DEST" = "main" ]; then
               B=main
               # على main بننشر بس اللي جدولاتنا بتنتجه، عشان حالة المنصات ما ترجعش لنسخة قديمة
-              ( cd ../out && find . -type f | sed 's#^\./##' | while read -r f; do ok=0; while read -r p; do [ -n "$p" ] && case "$f" in "$p"*) ok=1; break;; esac; done < <(. "$GITHUB_WORKSPACE/repo/_office/publish_list.sh"; publish_list "$GITHUB_WORKSPACE/repo/_office"); [ $ok = 1 ] || rm -f "$f"; done )
+              ( . "$GITHUB_WORKSPACE/repo/_office/publish_list.sh"; publish_list "$GITHUB_WORKSPACE/repo/_office" ) | sed '/^$/d' > "$RUNNER_TEMP/publist"; [ -s "$RUNNER_TEMP/publist" ] || { echo "empty publish list"; exit 1; }
+              ( cd ../out && find . -type f | sed 's#^\./##' | while read -r f; do ok=0; while read -r p; do case "$f" in "$p"*) ok=1; break;; esac; done < "$RUNNER_TEMP/publist"; [ $ok = 1 ] || rm -f "$f"; done )
             else B=office-trial; git checkout -q -B office-trial; fi
             cp -a ../out/. ./ && git add -A >/dev/null && git diff --cached --quiet && { echo "no change"; exit 0; }
             F=""; [ "$B" = office-trial ] && F=--force

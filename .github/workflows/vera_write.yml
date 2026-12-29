@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       kind: { description: "hs or jz", type: choice, options: [hs, jz], required: true }
+      dry: { description: "1 = تجربة من غير كتابة (جاهز بس)", default: "0" }
   workflow_run: { workflows: ["office-data"], types: [completed] }   # بعد كل سحب (رصيد طازج)، ومقفولة من غير ملف العلامة
 concurrency:
   group: vera-write-${{ inputs.kind || 'auto' }}
@@ -23,13 +24,14 @@ jobs:
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       KIND: ${{ matrix.kind }}
+      VERA_DRY: ${{ inputs.dry == '1' && matrix.kind == 'jz' && '1' || '0' }}
     steps:
       - name: Gate + code (private)
         run: |
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
           flag=VERA_HS_WRITE; [ "$KIND" = jz ] && flag=VERA_JAHEZ_WRITE
-          if [ ! -f "repo/_office/$flag" ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
+          if [ "$VERA_DRY" != 1 ] && [ ! -f "repo/_office/$flag" ]; then echo "closed until cutover"; echo "SKIP=1" >> "$GITHUB_ENV"; fi
       - if: env.SKIP != '1'
         uses: actions/setup-python@v5
         with: { python-version: "3.10" }
@@ -51,7 +53,7 @@ jobs:
           rc=0; python3 repo/_office/vera_write.py "$KIND" "$PWD/src/data/sync_state" "$PWD/src/data/vera/rules" 2>/dev/null || rc=1
           echo "RC=$rc" >> "$GITHUB_ENV"
       - name: Keep state (private)
-        if: env.SKIP != '1'
+        if: env.SKIP != '1' && env.VERA_DRY != '1'
         run: |
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           cd repo; git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com

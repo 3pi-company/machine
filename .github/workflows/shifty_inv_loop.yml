@@ -1,0 +1,37 @@
+# حلقة جرد شيفتي كل 5 دقايق (من 3pi-cron). الكود من الريبو الخاص. السجل أعداد وأعمار بس.
+name: shifty-inv-loop
+on:
+  workflow_dispatch:
+    inputs:
+      dry: { description: "1 = تجربة من غير رفع", default: "0" }
+concurrency: { group: shifty-inv-loop, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      K_DOOM: ${{ secrets.JULEB_API_KEY_DOOM }}
+      D_URL: ${{ secrets.JULEB_URL_DOOM }}
+      D_DB: ${{ secrets.JULEB_DB_DOOM }}
+      D_USER: ${{ secrets.JULEB_USER_DOOM }}
+      D_PASS: ${{ secrets.JULEB_PASS_DOOM }}
+      SHIFTY_PW: ${{ secrets.DOOM_HS_PORTAL_PASS }}
+      DRY: ${{ inputs.dry }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - name: Code (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 --branch office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1
+          [ -f repo/_office/inv_loop.py ] || { echo "no access to private code"; exit 1; }
+          pip install -q requests pytz openpyxl cryptography 2>&1 | tail -1
+      - name: Run
+        working-directory: repo
+        run: |
+          if [ "$DRY" = 1 ]; then PYTHONPATH="$PWD" python3 _office/inv_loop.py dry
+          elif [ -f _office/SHIFTY_INV_SOLO ]; then PYTHONPATH="$PWD" python3 _office/inv_loop.py
+          else echo "closed"; fi

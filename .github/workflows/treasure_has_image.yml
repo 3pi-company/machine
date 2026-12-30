@@ -1,0 +1,25 @@
+# قراءة فقط: انهي باركودات مالهاش صورة في الكنز. المدخل والمخرج في ريبو customers. السجل العام اعداد فقط.
+name: treasure-has-image
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "office/ai/tasks/NAME.json", required: true }
+permissions: { contents: read }
+jobs:
+  q:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      F: ${{ inputs.file }}
+    steps:
+      - run: |
+          set -e
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
+          out="${F%.json}.noimg.json"
+          python3 -P reference-master/tools/treasure_has_image.py "customers/$F" "customers/$out" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)[^\n]{0,30}' err.txt | tail -1)"; exit 1; }
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add "$out" && git commit -q -m "treasure image gaps" || true
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main >/dev/null 2>&1 && break; git -c http.extraHeader="$H" pull -q --rebase origin main >/dev/null 2>&1; done

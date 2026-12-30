@@ -37,6 +37,9 @@ jobs:
               print("kv: not readable", s.get("err", "")); raise SystemExit
           v = get(f"{base}/storage/kv/namespaces/{ns[0]}/values/chats%3Ac0007", H)
           ids = [str(x) for x in json.loads(v)] if v.startswith("[") else []
+          for c in ("doomteam", "c0006"):
+              v2 = get(f"{base}/storage/kv/namespaces/{ns[0]}/values/chats%3A{c}", H)
+              print("c0007 count", c, "linked:", len(json.loads(v2)) if v2.startswith("[") else 0)
           print("c0007 linked chats:", len(ids), "| V1 among them:", os.environ["V1"].strip() in ids, "| friend among them:", os.environ["FR"].strip() in ids)
           PY
           python3 d.py

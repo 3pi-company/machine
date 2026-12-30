@@ -1,0 +1,23 @@
+name: lens-variants
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  v:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - run: |
+          set -e
+          pip install -q boto3 pillow
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1; done
+          python3 -P reference-master/tools/lens_variants.py customers/office/ai/tasks/lens.json customers/office/ai/lens_3_versions.jpg 2>err.txt || { echo "failed: $(tail -n 1 err.txt | cut -c1-80 | tr -dc 'A-Za-z0-9_ :.')"; exit 1; }
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/ai/lens_3_versions.jpg && git commit -q -m "lens samples" || true
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main >/dev/null 2>&1 && break; git -c http.extraHeader="$H" pull -q --rebase origin main >/dev/null 2>&1; done

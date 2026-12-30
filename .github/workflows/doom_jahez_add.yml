@@ -45,7 +45,7 @@ jobs:
               if isinstance(j, dict): j = j.get("items", j.get("data", []))
               return j if isinstance(j, list) else []
           cat, pg = [], 1
-          while pg < 80:
+          while pg < 130:
               st, j = call("GET", f"/catalog/stores/{ST}/products?page={pg}&pageCount=100&search=")
               if st in (401, 403, 429): sys.exit(f"وقف عند {st}")
               r = rows(j)

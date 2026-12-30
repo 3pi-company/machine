@@ -169,6 +169,8 @@ jobs:
         env:
           TELEGRAM_TOKEN_DOOM: ${{ secrets.TELEGRAM_TOKEN_DOOM }}
           TELEGRAM_CHAT_ID_DOOM: ${{ secrets.TELEGRAM_CHAT_ID_DOOM }}
+          DOOM_JAHEZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+          DOOM_JAHEZ_STORE_ID: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
         run: |
           set -o pipefail
           node --check workers/3pi-cron/worker.js

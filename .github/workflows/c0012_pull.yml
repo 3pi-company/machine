@@ -1,0 +1,30 @@
+# سحب C-0012 كل 5 دقايق (من 3pi-cron)، قراية بس. الكود والنطاق في الريبو الخاص، والناتج فرع خاص بنسخة واحدة. السجل العام: أعداد بس.
+name: c0012-pull
+on: { workflow_dispatch: {} }
+concurrency: { group: c0012-pull, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      DAFTRA_KEY: ${{ secrets.C0012_KEY }}
+      PAUSE: ${{ vars.PLATFORM_PAUSE }}
+    steps:
+      - run: |
+          [ -n "$DAFTRA_KEY" ] || { echo "waiting for key"; exit 0; }
+          case ",${PAUSE,,}," in *,c0012,*|*,all,*) echo paused; exit 0;; esac
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          R=https://github.com/3pi-company/reference-master.git
+          git -c http.extraHeader="$H" clone -q --depth 1 "$R" rm >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          mkdir pub; git -c http.extraHeader="$H" clone -q --depth 1 -b c0012-data "$R" old >/dev/null 2>&1 && cp old/cache.json pub/ 2>/dev/null
+          python3 -c "import requests" 2>/dev/null || pip install -q requests 2>&1 | tail -1
+          rc=0; OUT_DIR="$PWD/pub" python3 rm/tools/c0012/pull.py 2>err.log || rc=$?
+          [ $rc = 3 ] && exit 0
+          [ $rc = 0 ] || { echo "rc $rc"; tail -1 err.log | cut -c1-60; }
+          # فشل من المصدر: بنحفظ وقت الانتظار بس والبيانات القديمة تفضل زي ما هي. وفشل بوابة التسريب: ما بننشرش حاجة
+          [ $rc = 0 ] || [ $rc = 2 ] || exit 1
+          [ -f pub/data.json ] || cp old/data.json pub/ 2>/dev/null || exit 1
+          cd pub && git init -q -b c0012-data && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add data.json cache.json && git commit -q -m data
+          git -c http.extraHeader="$H" push -q -f "$R" c0012-data >/dev/null 2>&1 && echo published || { echo "publish failed"; exit 1; }

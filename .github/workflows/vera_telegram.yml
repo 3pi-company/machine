@@ -6,7 +6,9 @@ on:
     - cron: "0 21 * * *"        # اليومي (فيه تقرير DAILY)
     - cron: "0 3,9,15 * * *"
     - cron: "12 9 * * 1"        # الأسبوعي (MONTHLY)
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      relay_only: { description: "1 = على 3Pi alerts لشات العميل بس", default: "" }
 concurrency:
   group: vera-telegram
   cancel-in-progress: false
@@ -43,6 +45,8 @@ jobs:
           VERA2_CHAT_ID: ${{ secrets.VERA2_CHAT_ID }}
           VERA_FRIEND_CHAT_ID: ${{ secrets.VERA_FRIEND_CHAT_ID }}
           SCHEDULE: ${{ github.event.schedule }}
+          OWNER_KEY: ${{ secrets.OWNER_BOARD_KEY }}
+          RELAY_ONLY: ${{ inputs.relay_only }}
         run: |
           [ -n "$VERA1_CHAT_ID" ] || { echo "chat ids missing"; exit 1; }
           pip install -q pandas requests pytz matplotlib openpyxl xlsxwriter edge-tts >/dev/null 2>&1

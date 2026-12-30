@@ -22,6 +22,7 @@ jobs:
       GROQ_KEY2: ${{ secrets.GROQ_API_KEY }}
       GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_KEY2: ${{ secrets.GEMINI_API_KEY2 }}
+      GEMINI_KEY3: ${{ secrets.GEMINI_API_3PI }}
       CF_TOKEN: ${{ secrets.CF_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
       TASK: ${{ inputs.task }}

@@ -25,6 +25,7 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
           [ "$PROVIDER" != mistral ] || [ -n "$MISTRAL_KEY" ] || { echo "missing secret mistral"; exit 1; }
+          [ "$PROVIDER" != or ] || { [ -n "$OR_KEY" ] && echo "or key present, prefix ok: $(case "$OR_KEY" in sk-or-*) echo yes;; *) echo no;; esac), length ok: $([ ${#OR_KEY} -gt 60 ] && echo yes || echo no)" || echo "or key empty"; }
           case "$TASK" in office/ai/tasks/*.json) ;; *) echo "bad path"; exit 1;; esac
           mkdir -p customers/office/ai/replies; out=office/ai/replies/$(basename "$TASK" .json).$PROVIDER.json
           python3 -P reference-master/tools/ai_helper.py "customers/$TASK" "customers/$out" "$PROVIDER" 2>err.txt || { echo "failed"; exit 1; }

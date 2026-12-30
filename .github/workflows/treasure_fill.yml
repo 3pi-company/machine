@@ -16,6 +16,7 @@ jobs:
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed $r"; exit 1; }; done
           out=office/reports/treasure_fill_${SET:-v240}_${APPLY:-preview}.json
+          if [ -f "customers/office/treasure_in/${SET:-v240}/quality.csv" ] && [ "$APPLY" = apply ]; then PYTHONPATH=reference-master/tools python3 -P reference-master/tools/treasure_flag.py "customers/office/treasure_in/$SET/quality.csv" 2>ferr.txt || echo "flag failed: $(grep -oE "^[A-Za-z_.]*(Error|Exception).{0,80}" ferr.txt | tail -1)"; fi
           python3 -P reference-master/tools/treasure_fill_v240.py "customers/office/treasure_in/${SET:-v240}" "customers/$out" "$APPLY" 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception).{0,60}' err.txt | tail -1)"; exit 1; }
           cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add "$out" && git commit -q -m "treasure fill result" || exit 0

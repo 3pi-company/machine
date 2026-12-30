@@ -1,0 +1,40 @@
+# تعديل الأسماء العربي على جاهز (دوم أو فيرا) من قايمة معتمدة من المسؤول (يدوي). السجل العام أعداد فقط.
+name: jahez-names
+on:
+  workflow_dispatch:
+    inputs:
+      client: { description: "doom | vera", required: true }
+      list: { description: "مسار القايمة في ريبو customers", required: true }
+      mode: { description: "dry | write", default: "dry" }
+      limit: { description: "0 = الكل", default: "0" }
+concurrency: { group: "jahez-names-${{ inputs.client }}", cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  names:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      JZ_TOKEN: ${{ inputs.client == 'vera' && secrets.VERA_JAHEZ_TOKEN || secrets.DOOM_JAHEZ_TOKEN }}
+      JZ_STORE: ${{ inputs.client == 'vera' && secrets.VERA_JAHEZ_STORE_ID || secrets.DOOM_JAHEZ_STORE_ID }}
+      CLIENT: ${{ inputs.client }}
+      MODE: ${{ inputs.mode }}
+      LIMIT: ${{ inputs.limit }}
+      IN_LIST: ${{ inputs.list }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
+          rc=0; LIST="customers/$IN_LIST" REPORT="$PWD/report.json" python3 reference-master/tools/jahez_names.py >run.out 2>run.err || rc=$?
+          tail -n 2 run.out | cut -c1-300; [ $rc -eq 0 ] || { echo "exit $rc"; grep -oE '^(stopped http [0-9]+|catalog read [0-9]+)' run.err | head -1; }
+          if [ -f report.json ]; then
+            C=C-0006; [ "$CLIENT" = vera ] && C=C-0007
+            cp report.json "customers/office/customers/$C/jahez_names_report_$MODE.json"
+            cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+            git add "office/customers/$C/jahez_names_report_$MODE.json" && git commit -q -m "jahez names report $C $MODE" || true
+            for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main >/dev/null 2>&1 && break; git -c http.extraHeader="$H" pull -q --rebase origin main >/dev/null 2>&1; done
+          fi
+          exit $rc

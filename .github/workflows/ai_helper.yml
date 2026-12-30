@@ -25,7 +25,7 @@ jobs:
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
           [ "$PROVIDER" != mistral ] || [ -n "$MISTRAL_KEY" ] || { echo "missing secret mistral"; exit 1; }
           case "$TASK" in office/ai/tasks/*.json) ;; *) echo "bad path"; exit 1;; esac
-          mkdir -p customers/office/ai/out; out=office/ai/out/$(basename "$TASK" .json).$PROVIDER.json
+          mkdir -p customers/office/ai/replies; out=office/ai/replies/$(basename "$TASK" .json).$PROVIDER.json
           python3 -P reference-master/tools/ai_helper.py "customers/$TASK" "customers/$out" "$PROVIDER" 2>err.txt || { echo "failed"; exit 1; }
           cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git add "$out" && git commit -q -m "ai helper output" || true

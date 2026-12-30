@@ -52,7 +52,7 @@ jobs:
           run_report doom_pharmacist_commission_mtd REPORT_ID=657e9b5bb03a990759f3c905 START=MONTH END=YESTERDAY "FILTERS_JSON=$FDOOM"
           run_report doom_product_commission_list REPORT_ID=63ff01a38d7b03210d8015f2 FILTERS_JSON=NONE 'ADDITIONAL_JSON=[{"accessor":"product.pharmacist_commission","title":"Pharmacist Commission"},{"accessor":"product.barcode","title":"Barcode"}]'
           run_report doom_sales_by_category_mtd REPORT_ID=658db9a463d467d143d2109d START=MONTH END=YESTERDAY "FILTERS_JSON=$FDOOM"
-          run_report doom_product_taxes_latest REPORT_ID=63ff01a38d7b03210d8015f2 FILTERS_JSON=NONE 'ADDITIONAL_JSON=[{"accessor":"product.taxes_id","title":"Sale Taxes"},{"accessor":"product.barcode","title":"Barcode"}]'
+          run_report doom_product_taxes_latest MODE=run REPORT_ID=63ff01a38d7b03210d8015f2 FILTERS_JSON=NONE 'ADDITIONAL_JSON=[{"accessor":"product.taxes_id","title":"Sale Taxes"},{"accessor":"product.barcode","title":"Barcode"}]'
           cd ..
           mkdir -p out && for f in jdr/data/juleb_reports/doom_*.json; do [ -f "$f" ] && cp "$f" out/; done
           ls out | sed 's/^/produced: /'

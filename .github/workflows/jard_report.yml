@@ -1,5 +1,5 @@
 # الجرد التجريبي لدوم 4 (صفحة 3pi-jard): يحدث رصيد وسعر الصفحة ويحسب فروق العد من سحب الرصيد والمبيعات المحفوظ (قراءة فقط، صفر طلبات على جوليب).
-# السجل العام: اعداد بس. التقرير في ريبو customers الخاص office/doom/jard_test/. بيقف لوحده بعد 2027-01-15.
+# السجل العام: اعداد بس. التقرير في ريبو customers الخاص office/doom/jard_test/. جزء دوم بيقف بعد 2027-01-15، والنسخة التانية بتقف بعد مدتها المجانية.
 name: jard-report
 on:
   schedule:
@@ -21,17 +21,19 @@ jobs:
       - name: Refresh and compute
         run: |
           set -e
-          [ "$(date -u +%F)" \< "2027-01-16" ] || { echo "trial window over"; exit 0; }
           echo "::add-mask::$PUSH_TOKEN"; echo "::add-mask::$CF_API_TOKEN"
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           echo "::add-mask::${H##* }"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm
           git -c http.extraHeader="$H" clone -q --depth 300 --filter=blob:none --no-checkout https://github.com/3pi-company/doom-data.git dd
-          cd dd && git config http.extraHeader "$H" && git sparse-checkout set --no-cone /data/products.json /data/stock_balance.json /data/pos_sales/ && git checkout -q && cd ..
-          python3 rm/tools/jard_report.py dd out 2>&1 | grep -viE "bearer|https" | tail -8
+          cd dd && git config http.extraHeader "$H" && git sparse-checkout set --no-cone /data/products.json /data/stock_balance.json /data/pos_sales/ /data/vera/products.json /data/vera/stock_balance.json /data/vera/pos_store.json /data/vera/pos_store_delta.json && git checkout -q && cd ..
+          mkdir -p out outv
+          [ "$(date -u +%F)" \> "2027-01-15" ] || python3 rm/tools/jard_report.py dd out 2>&1 | grep -viE "bearer|https" | tail -8
+          JARD_NAME=3pi-jard-v python3 rm/tools/jard_report.py dd outv vera 2>&1 | grep -viE "bearer|https" | tail -8 || true
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu
-          mkdir -p cu/office/doom/jard_test && cp out/*.csv cu/office/doom/jard_test/
-          cd cu && git add office/doom/jard_test
+          mkdir -p cu/office/doom/jard_test cu/office/customers/C-0007/jard
+          cp out/*.csv cu/office/doom/jard_test/ 2>/dev/null || true; cp outv/*.csv outv/links.txt cu/office/customers/C-0007/jard/ 2>/dev/null || true
+          cd cu && git add office/doom/jard_test office/customers/C-0007/jard
           git diff --cached --quiet && { echo "report unchanged"; exit 0; }
           git -c user.name=3pi -c user.email=3pi-company@users.noreply.github.com commit -qm "جرد دوم 4 التجريبي: تحديث التقرير"
           for i in 1 2 3; do git -c http.extraHeader="$H" pull -q --rebase && git -c http.extraHeader="$H" push -q && { echo "report saved"; break; }; sleep 10; done

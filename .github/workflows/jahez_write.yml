@@ -34,7 +34,7 @@ jobs:
           pip install -q requests pytz openpyxl >/dev/null 2>&1
           D="Authorization: Basic $(printf 'x-access-token:%s' "$DATA" | base64 -w0)"; echo "::add-mask::${D#Authorization: Basic }"
           git -c http.extraHeader="$D" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/doom-data.git src >/dev/null 2>&1 || { echo "cannot read data"; exit 1; }
-          git -C src -c http.extraHeader="$D" sparse-checkout set data/doom_rules data/sync_state data/rest_store >/dev/null 2>&1
+          git -C src -c http.extraHeader="$D" sparse-checkout set data/doom_rules data/sync_state data/rest_store data/juleb_reports >/dev/null 2>&1
           rc=0; python3 repo/_office/jz_write.py "$PWD/src/data/sync_state" "$PWD/src/data/doom_rules" 2>/dev/null || rc=1
           echo "RC=$rc" >> "$GITHUB_ENV"
       - name: Discount alerts (reads files only, no platform requests)

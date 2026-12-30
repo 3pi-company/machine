@@ -10,6 +10,7 @@ concurrency: { group: "ai-helper-${{ inputs.provider }}", cancel-in-progress: fa
 jobs:
   ai:
     runs-on: ubuntu-latest
+    environment: ai
     timeout-minutes: 60
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}

@@ -111,7 +111,7 @@ jobs:
         working-directory: rm
         run: |
           set -o pipefail
-          node --check jard_cf/public/jard.js && node --check jard_cf/public/mgr.js
+          node --check jard_cf/public/jard.js && node --check jard_cf/public/mgr.js && node --check jard_cf/public/w.js
           python3 tools/jard_setup.py setup 2>&1 | grep -viE "bearer|https" | tail -8
           cp -r clients_cf/public/scanlib jard_cf/public/
           cd jard_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-jard --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer|https" | tail -6
@@ -122,7 +122,7 @@ jobs:
         env: { JARD_NAME: 3pi-jard-v }
         run: |
           set -o pipefail
-          node --check jard_cf/public/jard.js && node --check jard_cf/public/mgr.js
+          node --check jard_cf/public/jard.js && node --check jard_cf/public/mgr.js && node --check jard_cf/public/w.js
           python3 tools/jard_setup.py setup 2>&1 | grep -viE "bearer|https" | tail -8
           cp -r clients_cf/public/scanlib jard_cf/public/
           cd jard_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-jard-v --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer|https" | tail -6

@@ -1,0 +1,38 @@
+# إغلاق دوم وتحذيراته لمديريها (قايمة doomteam). لفة كل 3 دقايق على آخر سحب محفوظ (صفر طلبات لجوليب). السجل أعداد بس.
+name: doom-team-alerts
+on:
+  schedule: [{ cron: "*/15 * * * *" }]
+  workflow_dispatch: {}
+concurrency: { group: doom-team-alerts, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      DATA: ${{ secrets.C3PI_DATA_TOKEN }}
+      OWNER_KEY: ${{ secrets.OWNER_BOARD_KEY }}
+    steps:
+      - name: Loop
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          D="Authorization: Basic $(printf 'x-access-token:%s' "$DATA" | base64 -w0)"; echo "::add-mask::${D#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm >/dev/null 2>&1 || { echo "no code"; exit 1; }
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git ops >/dev/null 2>&1 || { echo "no store"; exit 1; }
+          git -c http.extraHeader="$D" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/doom-data.git src >/dev/null 2>&1 || { echo "no data"; exit 1; }
+          git -C src -c http.extraHeader="$D" sparse-checkout set --no-cone data/branch_targets.json >/dev/null 2>&1
+          end=$((SECONDS+3300))
+          while [ $SECONDS -lt $end ]; do
+            git -C ops -c http.extraHeader="$H" fetch -q --depth 1 origin office >/dev/null 2>&1 && git -C ops reset -q --hard FETCH_HEAD
+            python3 -P rm/tools/doom_team_alerts.py ops src ops/data/team_alerts_state.json 2>err.txt || echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)[^\"]{0,30}' err.txt | tail -1)"
+            if [ -n "$(git -C ops status --porcelain data/team_alerts_state.json)" ]; then
+              cp ops/data/team_alerts_state.json st.json
+              for i in 1 2 3; do
+                git -C ops add -f data/team_alerts_state.json; git -C ops -c user.name=3pi -c user.email=3pi-company@users.noreply.github.com commit -qm "team alerts state"
+                git -C ops -c http.extraHeader="$H" push -q origin HEAD:office >/dev/null 2>&1 && break
+                git -C ops -c http.extraHeader="$H" fetch -q --depth 1 origin office >/dev/null 2>&1; git -C ops reset -q --hard FETCH_HEAD; cp st.json ops/data/team_alerts_state.json
+              done
+            fi
+            sleep 180
+          done

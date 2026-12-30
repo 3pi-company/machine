@@ -1,0 +1,42 @@
+# تشخيص ربط تيليجرام فيرا (قراءة بس، من غير أي إرسال). السجل عام: أعداد ونعم/لا واسم البوت العام بس.
+name: vera-tg-diag
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    environment: reports
+    timeout-minutes: 5
+    steps:
+      - name: Compare old bot chats with client bot list
+        env:
+          TOK: ${{ secrets.TELEGRAM_TOKEN }}
+          V1: ${{ secrets.VERA1_CHAT_ID }}
+          FR: ${{ secrets.VERA_FRIEND_CHAT_ID }}
+          CFT: ${{ secrets.CF_API_TOKEN }}
+          CFA: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          cat > d.py <<'PY'
+          import json, os, urllib.request
+          def get(u, h={}):
+              try:
+                  return urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=30).read().decode()
+              except Exception as e:
+                  return json.dumps({"err": type(e).__name__ + str(getattr(e, "code", ""))})
+          t = os.environ["TOK"].strip()
+          me = json.loads(get(f"https://api.telegram.org/bot{t}/getMe"))
+          print("old bot:", (me.get("result") or {}).get("username", me.get("err")))
+          for n in ("V1", "FR"):
+              r = json.loads(get(f"https://api.telegram.org/bot{t}/getChat?chat_id={os.environ[n].strip()}"))
+              print(n, "reachable by old bot:", bool(r.get("ok")))
+          H = {"Authorization": "Bearer " + os.environ["CFT"].strip()}
+          base = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CFA'].strip()}"
+          s = json.loads(get(base + "/workers/scripts/3pi-cron/settings", H))
+          ns = [b.get("namespace_id") for b in (s.get("result") or {}).get("bindings", []) if b.get("name") == "KV"]
+          if not ns:
+              print("kv: not readable", s.get("err", "")); raise SystemExit
+          v = get(f"{base}/storage/kv/namespaces/{ns[0]}/values/chats%3Ac0007", H)
+          ids = [str(x) for x in json.loads(v)] if v.startswith("[") else []
+          print("c0007 linked chats:", len(ids), "| V1 among them:", os.environ["V1"].strip() in ids, "| friend among them:", os.environ["FR"].strip() in ids)
+          PY
+          python3 d.py

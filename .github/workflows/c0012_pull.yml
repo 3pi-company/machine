@@ -1,6 +1,9 @@
 # سحب C-0012 كل 5 دقايق (من 3pi-cron)، قراية بس. الكود والنطاق في الريبو الخاص، والناتج فرع خاص بنسخة واحدة. السجل العام: أعداد بس.
 name: c0012-pull
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      k: { description: "key slot", required: false, default: "C0012_KEY" }
 concurrency: { group: c0012-pull, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -9,7 +12,7 @@ jobs:
     timeout-minutes: 6
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
-      DAFTRA_KEY: ${{ secrets.C0012_KEY }}
+      DAFTRA_KEY: ${{ startsWith(inputs.k, 'C0012_KEY') && secrets[inputs.k] || '' }}
       PAUSE: ${{ vars.PLATFORM_PAUSE }}
     steps:
       - run: |

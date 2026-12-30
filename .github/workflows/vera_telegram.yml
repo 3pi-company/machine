@@ -58,6 +58,7 @@ jobs:
             env STORE_DIR=_store SHIM_DIR=vera_mpc REPORT_TYPE="$3" VERA_URL=http://127.0.0.1:9 VERA_DB=x VERA_USER=x VERA_PASS=x \
               timeout 600 python vera_store_boot.py "$1" $2 > out.log 2>&1 || rc=1
             echo "$1 ${3:-} : $(grep -oE '[0-9]+ \| [^ ]+ [0-9]+' out.log | tail -1)"
+            grep -E '^TGERR' out.log | sort | uniq -c || true
           }
           if [ "$SCHEDULE" = "12 9 * * 1" ]; then
             one support_engine_2.py VERA MONTHLY

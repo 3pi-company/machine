@@ -6,7 +6,7 @@ name: deploy-dashboards
 on:
   workflow_dispatch:
     inputs:
-      target: { description: "all | doom | shifty | board | clients | jard | worker | worker_status | demo | hidden | shifty_gc | shifty_client | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
+      target: { description: "all | doom | shifty | board | clients | jard | worker | worker_status | demo | hidden | site | shifty_gc | shifty_client | shiftyboard (الـWorker والـdemo لا يدخلان في all)", default: "all" }
       client: { description: "for shifty_client: c0012", required: false, default: "" }
 concurrency: { group: deploy-dashboards, cancel-in-progress: false }
 permissions: { contents: read }
@@ -100,6 +100,12 @@ jobs:
           python3 tools/deploy_clients.py setup 2>&1 | grep -viE "token|bearer" | tail -8
           cd clients_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-clients --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
           cd .. && python3 tools/deploy_clients.py domain 2>&1 | grep -viE "token|bearer" | tail -14
+      - name: Office site (3pico.com)
+        if: ${{ inputs.target == 'site' }}
+        working-directory: rm
+        run: |
+          set -o pipefail
+          npx --yes wrangler@3.114.17 pages deploy site --project-name=3pi-site --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
       - name: Jard (الجرد التجريبي 3pi-jard - لينك سري، مفيش بيانات في الملفات الثابتة)
         if: ${{ inputs.target == 'jard' }}
         working-directory: rm

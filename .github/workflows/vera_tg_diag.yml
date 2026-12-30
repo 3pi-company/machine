@@ -25,7 +25,7 @@ jobs:
                   return json.dumps({"err": type(e).__name__ + str(getattr(e, "code", ""))})
           t = os.environ["TOK"].strip()
           me = json.loads(get(f"https://api.telegram.org/bot{t}/getMe"))
-          print("old bot:", (me.get("result") or {}).get("username", me.get("err")))
+          print("old bot ok:", bool(me.get("ok")))
           for n in ("V1", "FR"):
               r = json.loads(get(f"https://api.telegram.org/bot{t}/getChat?chat_id={os.environ[n].strip()}"))
               print(n, "reachable by old bot:", bool(r.get("ok")))

@@ -1,0 +1,22 @@
+# حالة الكنز لكل باركود (قراءة فقط) ← ملف في ريبو خاص. يدوي. السجل أعداد بس.
+name: treasure-state
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: treasure-state, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          cd rm; python3 tools/treasure_state_export.py 2>err.txt || { echo "export failed: $(tail -1 err.txt | cut -c1-120)"; exit 1; }
+          rm -f err.txt; git config user.name 3pi-bot; git config user.email bot@users.noreply.github.com
+          git add private/gap; git commit -qm "Treasure state export" || exit 0
+          for i in 1 2 3 4 5; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && exit 0; git -c http.extraHeader="$H" pull -q --rebase origin main 2>/dev/null; sleep 3; done; exit 1

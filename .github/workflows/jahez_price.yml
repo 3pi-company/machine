@@ -1,0 +1,26 @@
+# تعديل سعر وضريبة أصناف محددة على جاهز دوم بموافقة المسؤول (يدوي). القايمة: {"items":[{"sku","old","price"}]} في ريبو customers.
+name: jahez-price
+on:
+  workflow_dispatch:
+    inputs:
+      list: { description: "مسار القايمة في ريبو customers", required: true }
+      mode: { description: "dry | write", default: "dry" }
+concurrency: { group: jahez-write, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  price:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      JZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+      JZ_STORE: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+      CLIENT: doom
+      MODE: ${{ inputs.mode }}
+      IN_LIST: ${{ inputs.list }}
+    steps:
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
+          LIST="customers/$IN_LIST" REPORT="$PWD/report.json" python3 reference-master/tools/jahez_price.py 2>err.txt || { echo failed; grep -oE '(stopped http [0-9]+|^[A-Za-z_.]*(Error|Exception))' err.txt | tail -1; exit 1; }

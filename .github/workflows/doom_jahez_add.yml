@@ -28,6 +28,8 @@ jobs:
           for k in PUSH_TOKEN DOOM_JAHEZ_TOKEN DOOM_JAHEZ_STORE_ID; do eval v=\$$k; [ -n "$v" ] || { echo "ناقص سر: $k"; exit 1; }; done
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cust 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          for r in reference-master doom-data; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
+          python3 reference-master/tools/tax_truth.py doom-data/data/juleb_reports tax.csv >/dev/null
           python3 - <<'PY'
           import os, json, time, sys, urllib.request, urllib.error
           T, ST = os.environ["DOOM_JAHEZ_TOKEN"], os.environ["DOOM_JAHEZ_STORE_ID"]
@@ -59,8 +61,18 @@ jobs:
               k = bool(float(p.get("tax") or 0) > 0)
               tx.setdefault(k, {"taxType": p.get("taxType"), "tax": p.get("tax"), "isProductLevelTax": p.get("isProductLevelTax")})
           items = json.load(open("cust/" + os.environ["LIST"], encoding="utf-8"))["items"]
-          todo = [x for x in items if str(x["sku"]).lstrip("0") not in have]
-          out = {"mode": MODE, "catalog": len(cat), "list": len(items), "already_there": len(items) - len(todo), "tax_templates": {str(k): v for k, v in tx.items()}}
+          # الضريبة من فواتير الشراء فقط (tools/tax_truth.py) وبتغلب القايمة. مجهول أو مراجعة = ما يترفعش
+          import csv
+          TAX = {r["code"]: r["tax"] for r in csv.DictReader(open("tax.csv", encoding="utf-8"))}
+          held, ok = [], []
+          for x in items:
+              v = TAX.get(str(x["sku"]))
+              if v not in ("taxed", "exempt"): held.append(x["sku"]); continue
+              t = v == "taxed"
+              if t != bool(x["tax"]): x["price"] = float(x["price"]) * (1.15 if t else 1 / 1.15); x["tax"] = t
+              ok.append(x)
+          todo = [x for x in ok if str(x["sku"]).lstrip("0") not in have]
+          out = {"mode": MODE, "catalog": len(cat), "list": len(items), "already_there": len(ok) - len(todo), "tax_held": held[:20], "tax_templates": {str(k): v for k, v in tx.items()}}
           if MODE != "add" or CONFIRM != "ADD-ITEMS":
               out["would_add"] = len(todo); out["sample"] = [x["sku"] for x in todo[:5]]; print(json.dumps(out, ensure_ascii=False)); sys.exit(0)
           done, fail, errs = [], [], 0

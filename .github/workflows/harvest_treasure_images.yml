@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       csv_path: { description: "ملف مرشحين أو أكتر (بفواصل) داخل الريبو الخاص", required: true }
+      fill: { description: "1 = سد نواقص (بديل للصور الممنوعة)", default: "" }
 permissions: { contents: read }
 concurrency: { group: harvest-treasure-images, cancel-in-progress: false }
 jobs:
@@ -30,6 +31,7 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       IN: ${{ matrix.file }}
+      FILL: ${{ inputs.fill }}
     steps:
       - run: |
           set -e

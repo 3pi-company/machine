@@ -1,0 +1,22 @@
+# قراءة واحدة فقط (إذن المسؤول 2026-12-30): هل واجهة جوليب بتعرض فواتير الموردين؟ السجل: كود الرد وأسماء الأعمدة بس.
+name: juleb-bill-probe
+on: { workflow_dispatch: {} }
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env: { K: "${{ secrets.JULEB_API_KEY_DOOM }}" }
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.error
+          r = urllib.request.Request("https://medova.juleb.com/api/v1/accounting/move?limit=3&page=1", headers={"Authorization": "Bearer " + os.environ["K"].strip(), "Accept": "application/json", "User-Agent": "merchant-sync/1.0"})
+          try:
+              with urllib.request.urlopen(r, timeout=60) as x:
+                  j = json.load(x); d = j.get("data") or []
+                  print("status", x.status, "rows", len(d), "total", (j.get("meta") or {}).get("total"))
+                  print("keys", sorted(d[0]) if d else sorted(j))
+          except urllib.error.HTTPError as e:
+              print("status", e.code)
+          PY

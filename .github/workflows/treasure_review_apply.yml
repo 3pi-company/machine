@@ -1,0 +1,21 @@
+# تطبيق قرار مراجعة صور الكنز. السجل: أعداد فقط.
+name: treasure-review-apply
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "ملف القرار داخل customers", required: true }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      DECISION: ${{ inputs.file }}
+    steps:
+      - run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git code >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          python3 -P code/tools/harvest/apply_review.py "$PWD/cu/$DECISION" 2>err.txt || { echo "failed: $(grep -oE 'HTTP Error [0-9]+|^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; exit 1; }

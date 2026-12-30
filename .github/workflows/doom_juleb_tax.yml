@@ -1,0 +1,34 @@
+# ضبط ضريبة كروت جوليب دوم من خطة وافق عليها المسؤول (يدوي). التفاصيل خاصة في customers/office/tax/.
+name: doom-juleb-tax
+on:
+  workflow_dispatch:
+    inputs:
+      plan: { description: "ملف الخطة داخل customers", required: true }
+      slice: { description: "من:إلى", default: "0:2" }
+      mode: { description: "read | write", default: "read" }
+concurrency: { group: juleb-write-doom, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  tax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      JULEB_API_KEY: ${{ secrets.JULEB_API_KEY_DOOM }}
+      JULEB_API_BASE: https://medova.juleb.com/api/v1
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      TAX_MODE: ${{ inputs.mode }}
+      SLICE: ${{ inputs.slice }}
+      IN_PLAN: ${{ inputs.plan }}
+    steps:
+      - run: |
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo "PAUSED"; exit 0;; esac
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
+          pip install -q requests
+          R="office/tax/juleb_write_${SLICE/:/-}_$TAX_MODE.json"
+          rc=0; PLAN="customers/$IN_PLAN" REPORT="customers/$R" python3 reference-master/tools/juleb_tax_write.py 2>err.txt || { rc=1; grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1; }
+          cd customers; git config user.name 3pi; git config user.email 3pi-company@users.noreply.github.com
+          [ -f "$R" ] && git add "$R" && git commit -qm "juleb tax $SLICE $TAX_MODE"
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main >/dev/null 2>&1 && break; git -c http.extraHeader="$H" pull -q --rebase origin main >/dev/null 2>&1; done
+          exit $rc

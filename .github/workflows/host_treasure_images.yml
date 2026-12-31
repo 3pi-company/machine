@@ -43,9 +43,10 @@ jobs:
           os.makedirs(base + "/treasure_imgs", exist_ok=True); done = set(); n = 0
           for r in rows:
               repo, _, path = r["image"].partition("/")
-              if not repo.startswith("treasure-img-") or ".." in path: continue
+              if not (repo.startswith("treasure-img-") or repo in ("treasure-exchange", "doom-product-images")) or ".." in path: continue
               if repo not in done:
-                  subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", "--depth", "1", f"https://x-access-token:{tok}@github.com/{owner}/{repo}.git", "/tmp/" + repo], capture_output=True); done.add(repo)
+                  o, t = ("3pi-company", os.environ["PUSH_TOKEN"]) if repo == "doom-product-images" else (owner, tok)
+                  subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", "--depth", "1", f"https://x-access-token:{t}@github.com/{o}/{repo}.git", "/tmp/" + repo], capture_output=True); done.add(repo)
               g = subprocess.run(["git", "-C", "/tmp/" + repo, "show", "HEAD:" + path], capture_output=True)
               if g.returncode == 0 and r["barcode"].isdigit(): open(f"{base}/treasure_imgs/{r['barcode']}.jpg", "wb").write(g.stdout); r["store"] = repo; n += 1
           with open(inp, "w", newline="", encoding="utf-8") as f:

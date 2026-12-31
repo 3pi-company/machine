@@ -18,12 +18,40 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       IN: ${{ inputs.csv_path }}
       OUTP: ${{ inputs.out_path }}
+      TREASURE_READ_TOKEN: ${{ secrets.TREASURE_READ_TOKEN }}
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      OWNER_BOARD_GH_TOKEN: ${{ secrets.OWNER_BOARD_GH_TOKEN }}
+      TREASURE_OWNER: ${{ vars.TREASURE_OWNER }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
     steps:
       - run: |
           sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-ara >/dev/null
           pip install -q boto3 pillow
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1; done
+          python3 - <<'PY'
+          # ملف فيه عمود image (treasure-img-N/img/x.jpg): نجيب الصور من الشاردات مباشرة من غير ما تتحفظ في ريبو. OFFSET وLIMIT للدفعات
+          import csv, os, subprocess
+          inp = "customers/" + os.environ["IN"]; base = os.path.dirname(inp)
+          rows = list(csv.DictReader(open(inp, encoding="utf-8-sig")))
+          if not rows or "image" not in rows[0]: raise SystemExit
+          toks = [os.environ.get(k) for k in ("TREASURE_READ_TOKEN", "PERSONAL_RO_TOKEN", "OWNER_BOARD_GH_TOKEN")]
+          owner = os.environ.get("TREASURE_OWNER") or os.environ["PERSONAL_REPOS"].replace(",", " ").split()[0].split("/")[0]
+          print("::add-mask::" + owner)
+          tok = next((t for t in toks if t and subprocess.run(["git", "ls-remote", "-q", f"https://x-access-token:{t}@github.com/{owner}/treasure-img-0.git", "HEAD"], capture_output=True).returncode == 0), None)
+          if not tok: raise SystemExit("no treasure read token")
+          os.makedirs(base + "/treasure_imgs", exist_ok=True); done = set(); n = 0
+          for r in rows:
+              repo, _, path = r["image"].partition("/")
+              if not repo.startswith("treasure-img-") or ".." in path: continue
+              if repo not in done:
+                  subprocess.run(["git", "clone", "-q", "--filter=blob:none", "--no-checkout", "--depth", "1", f"https://x-access-token:{tok}@github.com/{owner}/{repo}.git", "/tmp/" + repo], capture_output=True); done.add(repo)
+              g = subprocess.run(["git", "-C", "/tmp/" + repo, "show", "HEAD:" + path], capture_output=True)
+              if g.returncode == 0 and r["barcode"].isdigit(): open(f"{base}/treasure_imgs/{r['barcode']}.jpg", "wb").write(g.stdout); r["store"] = repo; n += 1
+          with open(inp, "w", newline="", encoding="utf-8") as f:
+              w = csv.DictWriter(f, fieldnames=list(rows[0].keys()) + (["store"] if "store" not in rows[0] else []), extrasaction="ignore"); w.writeheader(); w.writerows([{"store": "", **r} for r in rows])
+          print("fetched", n, "of", len(rows))
+          PY
           python3 - <<'PY'
           import csv, os
           base = os.path.dirname("customers/" + os.environ["IN"])

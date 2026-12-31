@@ -62,5 +62,6 @@ jobs:
           PY
           python3 reference-master/tools/harvest/host_images.py cand.csv "customers/$OUTP"
           cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git checkout -q -- "$IN"; rm -rf "$(dirname "$IN")/treasure_imgs"   # نظافة قبل السحب والدفع
           git add "$OUTP" && (git diff --cached --quiet || git commit -q -m "hosted treasure images")
           for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && break; git -c http.extraHeader="$H" pull -q --rebase origin main; done

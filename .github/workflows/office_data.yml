@@ -107,6 +107,8 @@ jobs:
               ( . "$GITHUB_WORKSPACE/repo/_office/publish_list.sh"; publish_list "$GITHUB_WORKSPACE/repo/_office" ) | sed '/^$/d' > "$RUNNER_TEMP/publist"; [ -s "$RUNNER_TEMP/publist" ] || { echo "empty publish list"; exit 1; }
               ( cd ../out && find . -type f | sed 's#^\./##' | while read -r f; do ok=0; while read -r p; do case "$f" in "$p"*) ok=1; break;; esac; done < "$RUNNER_TEMP/publist"; [ $ok = 1 ] || rm -f "$f"; done )
             else B=office-trial; git checkout -q -B office-trial; fi
+            # أرشيفات الربحية: دمج مع المنشور قبل النسخ (ما تصغرش)، ولو السكريبت فشل ما ننشرهاش
+            python3 -I "$GITHUB_WORKSPACE/repo/_office/merge_archives.py" ../out . || rm -f ../out/data/cache/profit_ratio_archive.json ../out/data/cache/category_profitability_archive.json
             cp -a ../out/. ./ && git add -A >/dev/null && git diff --cached --quiet && { echo "no change"; exit 0; }
             F=""; [ "$B" = office-trial ] && F=--force
             # ضبط التاريخ (force) بس بعد ما يبقى المكتب هو الكاتب الوحيد: ملف _office/SOLO

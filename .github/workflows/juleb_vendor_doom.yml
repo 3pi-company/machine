@@ -36,6 +36,7 @@ jobs:
           case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo PAUSED; exit 0;; esac
           REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
           ( HM="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; git -c http.extraHeader="$HM" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/personal-mirror.git _pm && git -C _pm -c http.extraHeader="$HM" sparse-checkout set mirror/juleb-daily-report && mv _pm/mirror/juleb-daily-report jdr && rm -rf _pm ) >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          rm -f jdr/doom_trial_report/data_cache/vendor_history_by_product.json   # لقطة المرآة قديمة: ما تتنشرش لو التقرير فشل
           cd jdr && pip install -q requests openpyxl pandas numpy
           rm -f data/juleb_reports/vendor_receipts_details.json data/juleb_api/reporting_client_result.json
           set +e; python juleb_reporting_client.py > ../v.out 2>&1; echo "exit=$?"; set -e

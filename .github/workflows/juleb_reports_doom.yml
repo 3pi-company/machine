@@ -40,6 +40,7 @@ jobs:
           PY
           )
           ( HM="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; git -c http.extraHeader="$HM" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/personal-mirror.git _pm && git -C _pm -c http.extraHeader="$HM" sparse-checkout set mirror/juleb-daily-report && mv _pm/mirror/juleb-daily-report jdr && rm -rf _pm ) >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          rm -f jdr/data/juleb_reports/doom_*.json   # لقطة المرآة قديمة: ما تتنشرش لو التقرير فشل
           cd jdr && pip install -q requests openpyxl
           FDOOM='[["pos_order.date_order", ">=", "{FROM}"], ["pos_order.date_order", "<=", "{TO}"], ["pos_order.company_id", "in", [1, 8, 9, 10]]]'
           run_report() { # name id extra...

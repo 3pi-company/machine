@@ -1,11 +1,13 @@
-# اللوحة التنفيذية لدوم (/exec في البورد): تبني doom-data/data/exec من مخزن الفواتير (doom-ops فرع office) وملفات doom-data. صفر طلبات لجوليب. الريبو عام: أعداد فقط.
+# صفحة /exec في بورد دوم (للمسؤول): تبني doom-data/data/exec من مخزن الفواتير (doom-ops فرع office) وملفات doom-data. الطلب الوحيد من جوليب: تقرير مرتجعات الموردين (قراءة) مرة كل 20 ساعة أو مع زر التحميل. الريبو عام: أعداد فقط.
 name: exec-dash
 on:
   schedule:
     - cron: "50 * * * *"
   workflow_dispatch:
+    inputs:
+      wait: { description: "1 = استنى سحب المكتب يخلص (زر التحميل)", default: "" }
 concurrency: { group: exec-dash, cancel-in-progress: false }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,7 +15,18 @@ jobs:
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      WAIT: ${{ inputs.wait }}
     steps:
+      - name: Wait for the office pull
+        if: inputs.wait == '1'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          T0=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for i in $(seq 1 60); do
+            N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/office_data.yml/runs?per_page=10" -q "[.workflow_runs[] | select(.status != \"completed\" and .created_at <= \"$T0\")] | length" || echo 0)
+            [ "$N" = "0" ] && break; sleep 10
+          done
       - run: |
           set -e
           HP="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
@@ -21,6 +34,18 @@ jobs:
           git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>/dev/null
           git -c http.extraHeader="$HP" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git ops 2>/dev/null
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>/dev/null
+          # مرتجعات الموردين من تقرير جوليب (Vendor Returns Details): دخول واحد وتقرير واحد. فشله ما يوقفش البناء
+          AGE=$(python3 -c "import json,time,calendar;t=json.load(open('dd/data/exec/returns.json'))['fetched_at'];print(int(time.time()-calendar.timegm(time.strptime(t,'%Y-%m-%dT%H:%M:%SZ'))))" 2>/dev/null || echo 999999)
+          MAX=72000; [ "$WAIT" = "1" ] && MAX=3600
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) AGE=0;; esac
+          if [ "$AGE" -gt "$MAX" ]; then
+            pip install -q requests openpyxl 2>&1 | tail -1
+            ( cd ops && mkdir -p data/juleb_api data/juleb_reports && env MODE=run REPORT_ID=653231474250e929c6984ef1 OUT_NAME=exec_vendor_returns START=2025-12-01 \
+              JULEB_ORIGIN="${{ secrets.JULEB_URL_DOOM }}" JULEB_REPORT_USER="${{ secrets.DOOM_JULEB_REPORT_USER2 }}" JULEB_REPORT_PASS="${{ secrets.DOOM_JULEB_REPORT_PASS2 }}" \
+              JULEB_REPORT_USER2="${{ secrets.DOOM_JULEB_REPORT_USER }}" JULEB_REPORT_PASS2="${{ secrets.DOOM_JULEB_REPORT_PASS }}" \
+              FILTERS_JSON='[["picking_id.date_done", ">=", "{FROM}"], ["picking_id.date_done", "<=", "{TO}"], ["picking_id.company_id", "in", [1, 8, 9, 10]], ["picking_id.location_dest_id", "ilike", "Vendor"]]' \
+              python juleb_reporting_client.py >../rep.txt 2>&1 ) && echo "returns report ok" || echo "returns report failed"
+          fi
           # رسالة الخطأ ممكن يكون فيها بيانات: نطبع نوع الخطأ والسطر بس
           python3 rm/tools/exec_dash/build.py ops dd 2>err.txt || { grep -E 'build.py", line' err.txt | tail -1; tail -1 err.txt | cut -d: -f1; exit 1; }
           cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com

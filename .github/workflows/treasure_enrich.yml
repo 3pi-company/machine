@@ -1,0 +1,34 @@
+# إثراء الكنز من غير تكرار (dry ثم apply). الكود والملفات في ريبوهات خاصة. السجل العام: أعداد بس.
+name: treasure-enrich
+on:
+  workflow_dispatch:
+    inputs:
+      file: { description: "مسار ملف الصفوف داخل customers", required: true }
+      mode: { description: "dry|apply", default: "dry" }
+      max_mb: { description: "أقصى زيادة تقديرية في القاعدة", default: "20" }
+permissions: { contents: read }
+concurrency: { group: treasure-ingest, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+      F: ${{ inputs.file }}
+      MODE: ${{ inputs.mode }}
+      MAX_MB: ${{ inputs.max_mb }}
+    steps:
+      - run: |
+          set -e
+          echo "::add-mask::$PUSH_TOKEN"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed: $r"; exit 1; }; done
+          rc=0; python3 reference-master/tools/treasure_enrich.py run "customers/$F" "$MODE" undo.json > out.txt 2>err.txt || rc=$?
+          grep -E '^(BEFORE|CLIENT|TOTAL|inserted|filled|issues) ' out.txt || true
+          [ $rc = 0 ] || { echo "failed: $(tail -1 err.txt | grep -oE '^(رفض [0-9]+: [a-z_/]+|over size budget|order mismatch|net)')"; }
+          if [ -f undo.json ]; then
+            d="customers/$(dirname "$F")"; cp undo.json "$d/enrich_undo_${GITHUB_RUN_ID}.json"
+            cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add -A office/harvest && git commit -q -m "treasure enrich undo log ${GITHUB_RUN_ID}" && { git -c http.extraHeader="$H" push -q 2>/dev/null || { git -c http.extraHeader="$H" pull -q --rebase && git -c http.extraHeader="$H" push -q; } ; } && echo "undo saved" || echo "undo save failed"
+          fi
+          exit $rc

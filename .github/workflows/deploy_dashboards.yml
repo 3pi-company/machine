@@ -86,9 +86,13 @@ jobs:
       - name: Board
         if: ${{ inputs.target == 'all' || inputs.target == 'board' }}
         working-directory: rm/board_cf
+        env:
+          OWNER_BOARD_GH_TOKEN: ${{ secrets.OWNER_BOARD_GH_TOKEN }}
         run: |
           set -o pipefail
           npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-board --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -8
+          # حد طلبات GitHub المتبقي لتوكن اللوحة (أرقام بس)
+          curl -s -H "Authorization: Bearer $OWNER_BOARD_GH_TOKEN" https://api.github.com/rate_limit | python3 -c "import sys,json;d=json.load(sys.stdin);print('gh_limit', d.get('resources',{}).get('core') or d.get('message'))" || true
       - name: Clients (لوحات العملاء 3pi-clients - علي والرشيدي وخليج العناية)
         if: ${{ inputs.target == 'clients' }}
         working-directory: rm

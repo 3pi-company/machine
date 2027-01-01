@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 30
     env:
       PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
       WRITE: ${{ vars.SHIFTY_WRITE_ENABLED }}
       JULEB_URL: ${{ secrets.JULEB_URL_DOOM }}
@@ -31,5 +32,7 @@ jobs:
           case ",${PLATFORM_PAUSE// /}," in *,all,*) echo PAUSED; exit 0;; esac
           pip install -q requests cryptography pytz
           REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
-          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          ( HM="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; git -c http.extraHeader="$HM" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/personal-mirror.git _pm && git -C _pm -c http.extraHeader="$HM" sparse-checkout set mirror/juleb-daily-report && mv _pm/mirror/juleb-daily-report jdr && rm -rf _pm ) >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
+          # كاش المبيعات الحي بيتبني عندنا (doom-data) مش في نسخة الكود
+          ( HD="Authorization: Basic $(printf 'x-access-token:%s' "$DOOM_DATA_TOKEN" | base64 -w0)"; git -c http.extraHeader="$HD" clone -q --depth 1 https://github.com/3pi-company/doom-data.git _dd && cp _dd/data/cache/profit_ratio_*.json jdr/doom_trial_report/data_cache/ && rm -rf _dd ) >/dev/null 2>&1 || { echo "sales cache failed"; exit 1; }
           cd jdr && python shifty_sales_push.py 2>&1 | sed -E 's/[0-9]{5,}//g' | tail -5

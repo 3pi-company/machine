@@ -10,6 +10,7 @@ jobs:
     timeout-minutes: 30
     env:
       PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
       JULEB_API_KEY: ${{ secrets.JULEB_API_KEY_DOOM }}
       JULEB_API_BASE: ${{ secrets.JULEB_URL_DOOM }}/api/v1
@@ -31,6 +32,6 @@ jobs:
           PY
           )
           [ -n "$REPO" ] || { echo "juleb-daily-report not in PERSONAL_REPOS"; exit 1; }
-          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          ( HM="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; git -c http.extraHeader="$HM" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/personal-mirror.git _pm && git -C _pm -c http.extraHeader="$HM" sparse-checkout set mirror/juleb-daily-report && mv _pm/mirror/juleb-daily-report jdr && rm -rf _pm ) >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
           cd jdr && pip install -q requests pytz
           python juleb_rest_store.py 2>&1 | sed -E 's#https?://[^ ]+#<url>#g' | tail -12

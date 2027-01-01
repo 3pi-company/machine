@@ -1,0 +1,60 @@
+# إخفاء أصناف دوم المحجوبة على كل العملاء (قرار المسؤول 23-12) من جاهز عن كل الفروع. dry = قراءة فقط. السجل العام: أعداد بس.
+name: doom-jahez-hide
+on:
+  workflow_dispatch:
+    inputs:
+      mode: { description: "dry أو apply", default: "dry" }
+      confirm: { description: "apply: اكتب HIDE", default: "" }
+concurrency: { group: jahez-write, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  hide:
+    if: ${{ vars.PLATFORM_PAUSE == '' || vars.PLATFORM_PAUSE == '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      MODE: ${{ inputs.mode }}
+      CONFIRM: ${{ inputs.confirm }}
+    steps:
+      - name: Code (private)
+        run: |
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          git -c http.extraHeader="$H" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git repo >/dev/null 2>&1 || { echo "cannot read code"; exit 1; }
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cust >/dev/null 2>&1 || { echo "cannot read list"; exit 1; }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - env:
+          JAHEZ_TOKEN: ${{ secrets.DOOM_JAHEZ_TOKEN }}
+          JAHEZ_STORE_ID: ${{ secrets.DOOM_JAHEZ_STORE_ID }}
+        run: |
+          pip install -q requests pytz openpyxl >/dev/null 2>&1
+          cat > hide.py <<'PY'
+          import os, sys, json, time
+          sys.path.insert(0, "repo")
+          import jahez_client as jc, jahez_sync_engine as eng
+          tok, store = os.environ["JAHEZ_TOKEN"], os.environ["JAHEZ_STORE_ID"]
+          lst = json.load(open("cust/office/exclusions/rx_blocked_all_clients.json", encoding="utf-8"))
+          codes = {str(c) for e in lst["items"] for c in (e.get("doom_codes") or [])}
+          branches = sorted({str(b["id"]) for b in jc.fetch_branches(tok, store)})
+          raw = jc.fetch_all_products(tok, store)
+          mine = [p for p in raw if str(p.get("sku") or "").strip() in codes]
+          todo = [p for p in mine if not set(eng.branch_ids(p.get("hiddenBranches"))) >= set(branches)]
+          print("blocked_codes", len(codes), "catalog", len(raw), "listed_on_platform", len(mine), "need_hide", len(todo), "branches", len(branches))
+          if os.environ["MODE"] != "apply" or os.environ["CONFIRM"] != "HIDE": sys.exit(0)
+          if len(branches) < 2 or len(todo) > 80: sys.exit("stopped: unexpected counts")
+          ok = bad = 0
+          for p in todo:
+              time.sleep(2)
+              iid = p.get("integrationId") or p.get("id")
+              sold = set(eng.branch_ids(p.get("soldOutBranches") or p.get("soldoutBranches")))
+              try:
+                  jc.post_product_configs(tok, store, iid, hidden_branches=branches, soldout_branches=sorted(sold | set(branches)))
+                  fresh = jc.fetch_one_product(tok, store, iid)
+                  ok += set(eng.branch_ids((fresh or {}).get("hiddenBranches"))) >= set(branches)
+              except jc.JahezError:
+                  bad += 1
+                  if bad >= 3: break
+          print("verified_hidden", ok, "failed", bad)
+          PY
+          python3 hide.py 2>err.txt || { echo "failed: $(tail -1 err.txt | cut -c1-60)"; exit 1; }

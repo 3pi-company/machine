@@ -15,7 +15,7 @@ jobs:
       - run: |
           set -e
           REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
-          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          ( HM="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; git -c http.extraHeader="$HM" clone -q --depth 1 --filter=blob:none --sparse https://github.com/3pi-company/personal-mirror.git _pm && git -C _pm -c http.extraHeader="$HM" sparse-checkout set mirror/juleb-daily-report && mv _pm/mirror/juleb-daily-report jdr && rm -rf _pm ) >/dev/null 2>&1 || { echo "clone failed"; exit 1; }
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
           D=cu/office/doom/shadow/fresh && mkdir -p $D

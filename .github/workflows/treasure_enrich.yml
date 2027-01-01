@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       file: { description: "مسار ملف الصفوف داخل customers", required: true }
-      mode: { description: "dry|apply", default: "dry" }
+      mode: { description: "dry|apply|images-dry|images-apply", default: "dry" }
       max_mb: { description: "أقصى زيادة تقديرية في القاعدة", default: "20" }
 permissions: { contents: read }
 concurrency: { group: treasure-ingest, cancel-in-progress: false }
@@ -24,7 +24,11 @@ jobs:
           echo "::add-mask::$PUSH_TOKEN"
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed: $r"; exit 1; }; done
-          rc=0; python3 reference-master/tools/treasure_enrich.py run "customers/$F" "$MODE" undo.json > out.txt 2>err.txt || rc=$?
+          rc=0
+          case "$MODE" in
+            images-*) python3 reference-master/tools/treasure_enrich.py images "customers/$F" "${MODE#images-}" > out.txt 2>err.txt || rc=$? ;;
+            *) python3 reference-master/tools/treasure_enrich.py run "customers/$F" "$MODE" undo.json > out.txt 2>err.txt || rc=$? ;;
+          esac
           grep -E '^(BEFORE|CLIENT|TOTAL|inserted|filled|issues) ' out.txt || true
           [ $rc = 0 ] || { echo "failed: $(tail -1 err.txt | grep -oE '^(رفض [0-9]+: [a-z_/]+|over size budget|order mismatch|net)')"; }
           if [ -f undo.json ]; then

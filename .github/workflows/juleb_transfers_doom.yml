@@ -38,6 +38,13 @@ jobs:
           cd jdr && pip install -q requests openpyxl
           rm -f data/juleb_reports/doom_moves.json data/juleb_api/reporting_client_result.json
           set +e; timeout 1500 python juleb_reporting_client.py > ../v.out 2>&1; echo "exit=$?"; set -e
+          python3 - <<'PY'
+          import json
+          try: r=json.load(open("data/juleb_api/reporting_client_result.json"))
+          except Exception: r={}
+          g=r.get("generate") or {}
+          print("login",[v for k,v in r.items() if k.startswith("login_http")],"st",g.get("status"),"errs",str(g.get("errors"))[:200],"err",str(g.get("error"))[:200],"pct",g.get("last_percent"),"records",g.get("records"),"url",g.get("signed_url_ok"),str(g.get("data_errors"))[:150],g.get("data_len"),g.get("xlsx_http"))
+          PY
           cd ..
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

@@ -1,0 +1,29 @@
+# اللوحة التنفيذية لدوم (/exec في البورد): تبني doom-data/data/exec من مخزن الفواتير (doom-ops فرع office) وملفات doom-data. صفر طلبات لجوليب. الريبو عام: أعداد فقط.
+name: exec-dash
+on:
+  schedule:
+    - cron: "50 * * * *"
+  workflow_dispatch:
+concurrency: { group: exec-dash, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      C3PI_DATA_TOKEN: ${{ secrets.C3PI_DATA_TOKEN }}
+    steps:
+      - run: |
+          set -e
+          HP="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$C3PI_DATA_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$HP" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>/dev/null
+          git -c http.extraHeader="$HP" clone -q --depth 1 -b office https://github.com/3pi-company/doom-ops.git ops 2>/dev/null
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>/dev/null
+          # رسالة الخطأ ممكن يكون فيها بيانات: نطبع نوع الخطأ والسطر بس
+          python3 rm/tools/exec_dash/build.py ops dd 2>err.txt || { grep -E 'build.py", line' err.txt | tail -1; tail -1 err.txt | cut -d: -f1; exit 1; }
+          cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add data/exec && (git diff --cached --quiet && echo nochange || git commit -q -m "exec dashboard data")
+          for i in 1 2 3; do git -c http.extraHeader="$H" push -q origin HEAD:main 2>/dev/null && exit 0; git -c http.extraHeader="$H" pull -q --rebase origin main; done
+          exit 1

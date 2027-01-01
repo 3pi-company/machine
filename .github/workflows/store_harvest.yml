@@ -7,6 +7,8 @@ on:
       mode: { description: "detect | pilot | full", default: "pilot" }
       limit: { description: "حد الأصناف (للسحب الكامل اكتب رقم كبير)", default: "150" }
       force: { description: "1 = اسحب حتى لو المتجر اتحصد قبل كده", default: "" }
+      gap: { description: "الفاصل بين الطلبات بالثواني", default: "1.0" }
+      parallel: { description: "عدد المتاجر مع بعض (سلة = 1 لأن واجهتهم واحدة)", default: "12" }
 permissions: { contents: read }
 jobs:
   plan:
@@ -35,16 +37,20 @@ jobs:
     timeout-minutes: 330
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: ${{ fromJSON(inputs.parallel) }}
       matrix: { store: "${{ fromJSON(needs.plan.outputs.stores) }}" }
     env:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       DETAILS_MAX: "15000"
+      GAP: ${{ inputs.gap }}
     steps:
       - run: |
           set -e
           H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
           git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          # استئناف من أكبر سحبة كاملة سابقة (لو موجودة)
+          P=$(ls -S rm/harvest/out/${{ matrix.store }}/*-full/facts.csv.gz 2>/dev/null | head -1 || true)
+          [ -n "$P" ] && export PREV="$PWD/$P"
           python3 rm/tools/harvest/harvest_store.py "${{ matrix.store }}" out "${{ inputs.mode }}" "${{ inputs.limit }}" | tail -2
           if [ "${{ inputs.mode }}" != "detect" ]; then
             D="rm/harvest/out/${{ matrix.store }}/$(date -u +%F)-${{ inputs.mode }}"; mkdir -p "$D"; gzip -f out/facts.csv

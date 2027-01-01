@@ -43,7 +43,7 @@ jobs:
             ( cd ops && mkdir -p data/juleb_api data/juleb_reports && env MODE=run REPORT_ID=653231474250e929c6984ef1 OUT_NAME=exec_vendor_returns START=2025-12-01 \
               JULEB_ORIGIN="${{ secrets.JULEB_URL_DOOM }}" JULEB_REPORT_USER="${{ secrets.DOOM_JULEB_REPORT_USER2 }}" JULEB_REPORT_PASS="${{ secrets.DOOM_JULEB_REPORT_PASS2 }}" \
               JULEB_REPORT_USER2="${{ secrets.DOOM_JULEB_REPORT_USER }}" JULEB_REPORT_PASS2="${{ secrets.DOOM_JULEB_REPORT_PASS }}" \
-              FILTERS_JSON='[["picking_id.date_done", ">=", "{FROM}"], ["picking_id.date_done", "<=", "{TO}"], ["picking_id.company_id", "in", [1, 8, 9, 10]], ["picking_id.location_dest_id", "ilike", "Vendor"]]' \
+              FILTERS_JSON='[["picking_id.date_done", ">=", "{FROM}"], ["picking_id.date_done", "<=", "{TO}"], ["picking_id.company_id", "in", [1, 8, 9, 10]]]' \
               python juleb_reporting_client.py >../rep.txt 2>&1 ) && echo "returns report ok" || { echo "returns report failed"; python3 -c "import json;d=json.load(open('ops/data/juleb_api/reporting_client_result.json'));g=d.get('generate') or {};print({'login':d.get('login_ok'),'errors':[str(e)[:150] for e in (g.get('errors') or [])+(g.get('data_errors') or [])+(g.get('url_errors') or [])],'error':str(g.get('error'))[:150],'pct':g.get('last_percent'),'records':g.get('records'),'xlsx':g.get('xlsx_http')})" 2>/dev/null; tail -1 rep.txt | cut -d: -f1 | cut -c1-80; }
           fi
           # رسالة الخطأ ممكن يكون فيها بيانات: نطبع نوع الخطأ والسطر بس

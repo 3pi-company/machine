@@ -1,6 +1,8 @@
 # سجل تحويلات فروع دوم من تقرير جوليب Internal Transfer (OUT) (قراءة فقط، طلب واحد). بيتحفظ منه التحويلات بس في customers.
 name: juleb-transfers-doom
 on:
+  schedule:
+    - cron: '23 1 * * *'
   workflow_dispatch:
     inputs:
       force: { description: "1 = تجاهل الفاصل", default: "0" }
@@ -63,3 +65,10 @@ jobs:
           cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
           git rm -q --ignore-unmatch office/doom/transfers/moves.json; git add office/doom/transfers && (git diff --cached --quiet || git commit -q -m "doom transfer moves")
           git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          cd ..
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/doom-data.git dd 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/reference-master.git rm 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 -P rm/tools/transfers_impact.py cu/office/doom/transfers/transfers.json dd/data dd/data/transfers_impact.json 2>ti.err | cut -d' ' -f1-3 || { echo "impact failed"; exit 1; }
+          cd dd && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add data/transfers_impact.json && (git diff --cached --quiet || git commit -q -m "transfers impact")
+          git -c http.extraHeader="$H" pull -q --rebase origin main >/dev/null 2>&1; git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

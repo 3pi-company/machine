@@ -102,6 +102,9 @@ jobs:
         run: |
           set -o pipefail
           python3 tools/deploy_clients.py setup 2>&1 | grep -viE "token|bearer" | tail -8
+          # تشخيص البطء (أرقام وأوقات بس): حد الطلبات وزمن ملف من بيانات لوحة العميل بنفس توكن اللوحة
+          curl -s -H "Authorization: Bearer $OWNER_BOARD_GH_TOKEN" https://api.github.com/rate_limit | python3 -c "import sys,json;d=json.load(sys.stdin);print('gh_limit', d.get('resources',{}).get('core') or d.get('message'))" || true
+          for f in meta products stock_products; do curl -s -o /dev/null -w "gh_file $f %{http_code} %{time_total}\n" -H "Authorization: Bearer $OWNER_BOARD_GH_TOKEN" -H "Accept: application/vnd.github.raw" "https://api.github.com/repos/3pi-company/c0002-dashboard/contents/data/store/$f.json?ref=data"; done
           cd clients_cf && npx --yes wrangler@3.114.17 pages deploy public --project-name=3pi-clients --branch=main --commit-dirty=true 2>&1 | grep -viE "token|bearer" | tail -6
           cd .. && python3 tools/deploy_clients.py domain 2>&1 | grep -viE "token|bearer" | tail -14
       - name: Office site (3pico.com)

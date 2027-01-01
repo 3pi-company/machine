@@ -1,0 +1,57 @@
+# سجل تحويلات فروع دوم من تقرير جوليب Product Moves (قراءة فقط، طلب واحد). بيتحفظ منه التحويلات بس في customers.
+name: juleb-transfers-doom
+on:
+  workflow_dispatch:
+    inputs:
+      force: { description: "1 = تجاهل الفاصل", default: "0" }
+concurrency: { group: juleb-transfers-doom, cancel-in-progress: false }
+permissions: { contents: read }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      JULEB_REPORT_USER: ${{ secrets.DOOM_JULEB_REPORT_USER2 }}
+      JULEB_REPORT_PASS: ${{ secrets.DOOM_JULEB_REPORT_PASS2 }}
+      JULEB_REPORT_USER2: ${{ secrets.DOOM_JULEB_REPORT_USER }}
+      JULEB_REPORT_PASS2: ${{ secrets.DOOM_JULEB_REPORT_PASS }}
+      PLATFORM_PAUSE: ${{ vars.PLATFORM_PAUSE }}
+      MODE: run
+      BRAND: doom
+      JULEB_ORIGIN: ${{ secrets.JULEB_URL_DOOM }}
+      REPORT_ID: 632c09a66afa3a43ac7eb8f5
+      OUT_NAME: doom_moves
+      START: '2026-10-01'
+      WAIT_S: '900'
+      ADDITIONAL_JSON: '[]'
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: |
+          set -e
+          case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) echo PAUSED; exit 0;; esac
+          REPO=$(python3 -c "import os,re;print([r for r in re.split(r'[,\s]+',os.environ['PERSONAL_REPOS']) if r.endswith('/juleb-daily-report')][0])")
+          git clone -q --depth 1 "https://x-access-token:${PERSONAL_RO_TOKEN}@github.com/${REPO}.git" jdr 2>&1 | sed -E 's#x-access-token:[^@]*@##; s#github\.com/[^/ ]+/#github.com/<repo>/#g' | tail -1
+          cd jdr && pip install -q requests openpyxl
+          rm -f data/juleb_reports/doom_moves.json data/juleb_api/reporting_client_result.json
+          set +e; timeout 1500 python juleb_reporting_client.py > ../v.out 2>&1; echo "exit=$?"; set -e
+          cd ..
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/customers.git cu 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1
+          python3 - <<'PY'
+          import json,os,collections
+          try: d=json.load(open("jdr/data/juleb_reports/doom_moves.json"))
+          except Exception: print("no report"); raise SystemExit(1)
+          rows=d.get("rows") or []
+          print("rows",len(rows),dict(collections.Counter(str(r.get("Type")) for r in rows)))
+          keep=[r for r in rows if str(r.get("Type")) not in ("Sale","POS Sale","Customer Return","Purchase")]
+          os.makedirs("cu/office/doom/transfers",exist_ok=True)
+          json.dump({"from":d.get("from"),"to":d.get("to"),"fetched_at":d.get("fetched_at"),"columns":d.get("columns"),"rows":keep},open("cu/office/doom/transfers/moves.json","w"),ensure_ascii=False)
+          print("kept",len(keep))
+          PY
+          cd cu && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          git add office/doom/transfers && (git diff --cached --quiet || git commit -q -m "doom transfer moves")
+          git -c http.extraHeader="$H" push -q origin HEAD:main 2>&1 | sed 's/x-access-token:[^@]*@//' | tail -1

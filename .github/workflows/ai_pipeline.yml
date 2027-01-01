@@ -1,0 +1,41 @@
+# طابور المساعدين المستمر (قرار المسؤول 2027-01-01): كل 3 ساعات لكل مساعد مجاني. السجل أعداد بس.
+name: ai-pipeline
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "19 */3 * * *"
+permissions: { contents: read }
+concurrency: { group: ai-pipeline, cancel-in-progress: false }
+jobs:
+  ai:
+    runs-on: ubuntu-latest
+    environment: ai
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: { provider: [cf, groq, gemini, or] }
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      MISTRAL_KEY: ${{ secrets.mistral_ai_api }}
+      OR_KEY: ${{ secrets.openrouter_ai_api }}
+      OR_KEY1: ${{ secrets.openrouter_ai_api_1 }}
+      OR_KEY2: ${{ secrets.openrouter_ai_api_2 }}
+      GROQ_KEY: ${{ secrets.Groq_AI_API_3pi }}
+      GROQ_KEY2: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_KEY2: ${{ secrets.GEMINI_API_KEY2 }}
+      GEMINI_KEY3: ${{ secrets.GEMINI_API_3PI }}
+      CF_TOKEN: ${{ secrets.CF_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ACCOUNT: ${{ secrets.CF_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PROVIDER: ${{ matrix.provider }}
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - run: |
+          set -e
+          H="Authorization: Basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"; echo "::add-mask::${H#Authorization: Basic }"
+          [ -n "$SUPABASE_SERVICE_KEY" ] || { echo "missing db key"; exit 1; }
+          for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed"; exit 1; }; done
+          python3 -P reference-master/tools/ai_pipeline.py "$PROVIDER" customers/office/ai/pipeline 55 2>err.txt || { echo "failed: $(grep -oE '^[A-Za-z_.]*(Error|Exception)' err.txt | tail -1)"; exit 1; }
+          cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com
+          [ -d office/ai/pipeline ] && git add office/ai/pipeline && git commit -q -m "ai pipeline $PROVIDER" || exit 0
+          for i in 1 2 3 4 5; do git -c http.extraHeader="$H" pull -q --rebase origin main >/dev/null 2>&1; git -c http.extraHeader="$H" push -q origin HEAD:main >/dev/null 2>&1 && break; sleep $((i*7)); done

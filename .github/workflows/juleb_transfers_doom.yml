@@ -25,6 +25,7 @@ jobs:
       REPORT_ID: 632c09a66afa3a43ac7eb8f5
       OUT_NAME: doom_moves
       START: '2026-10-01'
+      FILTERS_JSON: '[["date", ">=", "{FROM}"], ["date", "<=", "{TO}"], ["company_id", "in", [1, 8, 9, 10]]]'
       WAIT_S: '900'
       ADDITIONAL_JSON: '[]'
     steps:

@@ -5,6 +5,7 @@ on:
     inputs:
       mode: { description: "dry أو apply", default: "dry" }
       confirm: { description: "apply: اكتب HIDE", default: "" }
+      list: { description: "اختياري: ملف أكواد دوم إضافية داخل customers (items[{code}])", default: "" }
 concurrency: { group: jahez-write, cancel-in-progress: false }
 permissions: { contents: read }
 jobs:
@@ -16,6 +17,7 @@ jobs:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       MODE: ${{ inputs.mode }}
       CONFIRM: ${{ inputs.confirm }}
+      LIST: ${{ inputs.list }}
     steps:
       - name: Code (private)
         run: |
@@ -36,6 +38,8 @@ jobs:
           tok, store = os.environ["JAHEZ_TOKEN"], os.environ["JAHEZ_STORE_ID"]
           lst = json.load(open("cust/office/exclusions/rx_blocked_all_clients.json", encoding="utf-8"))
           codes = {str(c) for e in lst["items"] for c in (e.get("doom_codes") or [])}
+          if os.environ.get("LIST"):   # قايمة محددة بدل قايمة المحجوب
+              codes = {str(e["code"]) for e in json.load(open("cust/" + os.environ["LIST"], encoding="utf-8"))["items"]}
           branches = sorted({str(b["id"]) for b in jc.fetch_branches(tok, store)})
           raw = jc.fetch_all_products(tok, store)
           mine = [p for p in raw if str(p.get("sku") or "").strip() in codes]

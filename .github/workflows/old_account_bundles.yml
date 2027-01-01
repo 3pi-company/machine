@@ -1,6 +1,9 @@
 # نسخة كاملة (كل الفروع والتاريخ) من ريبوهات الحساب القديم قبل مسحها، كملفات bundle في release خاص بـpersonal-mirror (طلب المسؤول 2027-01-01). يدوي. السجل أرقام وأحجام فقط.
 name: old-account-bundles
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      suffix: { description: "لاحقة لإصدار جديد (مثلا -final)", default: "" }
 permissions: { contents: read }
 concurrency: { group: old-account-bundles, cancel-in-progress: false }
 jobs:
@@ -11,6 +14,7 @@ jobs:
       PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
       PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
       PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+      SUFFIX: ${{ inputs.suffix }}
     steps:
       - run: |
           echo "::add-mask::$PERSONAL_RO_TOKEN"; echo "::add-mask::$PUSH_TOKEN"
@@ -18,7 +22,7 @@ jobs:
           import os, subprocess, shutil, json, datetime, urllib.request
           tok, push = os.environ["PERSONAL_RO_TOKEN"].strip(), os.environ["PUSH_TOKEN"].strip()
           API = "https://api.github.com/repos/3pi-company/personal-mirror"
-          TAG = "old-account-" + datetime.date.today().isoformat()
+          TAG = "old-account-" + datetime.date.today().isoformat() + os.environ.get("SUFFIX", "")
           def gh(url, data=None, ctype="application/json"):
               h = {"Authorization": "Bearer " + push, "Accept": "application/vnd.github+json", "User-Agent": "3pi", "Content-Type": ctype}
               if hasattr(data, "fileno"): h["Content-Length"] = str(os.fstat(data.fileno()).st_size)

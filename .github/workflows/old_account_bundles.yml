@@ -1,0 +1,61 @@
+# نسخة كاملة (كل الفروع والتاريخ) من ريبوهات الحساب القديم قبل مسحها، كملفات bundle في release خاص بـpersonal-mirror (طلب المسؤول 2027-01-01). يدوي. السجل أرقام وأحجام فقط.
+name: old-account-bundles
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: old-account-bundles, cancel-in-progress: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+      PERSONAL_RO_TOKEN: ${{ secrets.PERSONAL_RO_TOKEN }}
+      PERSONAL_REPOS: ${{ secrets.PERSONAL_REPOS }}
+    steps:
+      - run: |
+          echo "::add-mask::$PERSONAL_RO_TOKEN"; echo "::add-mask::$PUSH_TOKEN"
+          cat > b.py <<'PY'
+          import os, subprocess, shutil, json, datetime, urllib.request
+          tok, push = os.environ["PERSONAL_RO_TOKEN"].strip(), os.environ["PUSH_TOKEN"].strip()
+          API = "https://api.github.com/repos/3pi-company/personal-mirror"
+          TAG = "old-account-" + datetime.date.today().isoformat()
+          def gh(url, data=None, ctype="application/json"):
+              h = {"Authorization": "Bearer " + push, "Accept": "application/vnd.github+json", "User-Agent": "3pi", "Content-Type": ctype}
+              if hasattr(data, "fileno"): h["Content-Length"] = str(os.fstat(data.fileno()).st_size)
+              return json.load(urllib.request.urlopen(urllib.request.Request(url, data=data, headers=h), timeout=1800))
+          if not gh(API)["private"]: raise SystemExit("target not private")
+          try: rel = gh(API + "/releases/tags/" + TAG)
+          except Exception: rel = gh(API + "/releases", json.dumps({"tag_name": TAG, "name": TAG}).encode())
+          have = {a["name"] for a in rel.get("assets", [])}
+          up = rel["upload_url"].split("{")[0]
+          slugs = [l.split()[0] for l in os.environ["PERSONAL_REPOS"].splitlines() if l.strip() and not l.startswith("#")]
+          bad = 0
+          for i, slug in enumerate(slugs, 1):
+              name = slug.split("/")[-1]
+              if name + ".done" in have: print(f"r{i} exists", flush=True); continue
+              d, f = "m.git", "r.bundle"
+              shutil.rmtree(d, ignore_errors=True)
+              if subprocess.run(["git", "clone", "--mirror", "-q", f"https://x-access-token:{tok}@github.com/{slug}.git", d], capture_output=True).returncode:
+                  print(f"r{i} CLONE_FAILED", flush=True); bad += 1; continue
+              refs = len(subprocess.run(["git", "-C", d, "for-each-ref", "--format=x"], capture_output=True, text=True).stdout.split())
+              if not refs: print(f"r{i} empty", flush=True); continue
+              if subprocess.run(["git", "-C", d, "bundle", "create", "../" + f, "--all"], capture_output=True).returncode or subprocess.run(["git", "-C", d, "bundle", "verify", "-q", "../" + f], capture_output=True).returncode:
+                  print(f"r{i} BUNDLE_FAILED refs={refs}", flush=True); bad += 1; continue
+              shutil.rmtree(d, ignore_errors=True)
+              size = os.path.getsize(f)
+              subprocess.run(["split", "-b", "1800m", "-d", "-a", "2", f, "p."], check=True); os.remove(f)
+              parts = sorted(x for x in os.listdir(".") if x.startswith("p."))
+              try:
+                  for k, p in enumerate(parts):
+                      asset = f"{name}.bundle.part{k:02d}"
+                      if asset not in have:
+                          with open(p, "rb") as fh: gh(f"{up}?name={asset}", fh, "application/octet-stream")
+                  mark = json.dumps({"refs": refs, "bytes": size, "parts": len(parts)}).encode()
+                  gh(f"{up}?name={name}.done", mark, "application/octet-stream")
+                  print(f"r{i} ok refs={refs} MB={size // 1048576} parts={len(parts)}", flush=True)
+              except Exception as e:
+                  print(f"r{i} UPLOAD_FAILED {type(e).__name__} {getattr(e, 'code', '')}", flush=True); bad += 1
+              for p in parts: os.remove(p)
+          print("total", len(slugs), "failed", bad); raise SystemExit(1 if bad else 0)
+          PY
+          python3 b.py

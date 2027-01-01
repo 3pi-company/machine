@@ -40,7 +40,7 @@ jobs:
           case ",${PLATFORM_PAUSE// /}," in *,juleb,*|*,all,*) AGE=0;; esac
           if [ "$AGE" -gt "$MAX" ]; then
             pip install -q requests openpyxl 2>&1 | tail -1
-            ( cd ops && mkdir -p data/juleb_api data/juleb_reports && env MODE=run REPORT_ID=653231474250e929c6984ef1 OUT_NAME=exec_vendor_returns START=2025-12-01 \
+            ( cd ops && mkdir -p data/juleb_api data/juleb_reports && env MODE=run REPORT_ID=653231474250e929c6984ef1 OUT_NAME=exec_vendor_returns START=2025-12-01 ADDITIONAL_JSON='[{"accessor":"picking.date_done","title":"Return Date"}]' \
               JULEB_ORIGIN="${{ secrets.JULEB_URL_DOOM }}" JULEB_REPORT_USER="${{ secrets.DOOM_JULEB_REPORT_USER2 }}" JULEB_REPORT_PASS="${{ secrets.DOOM_JULEB_REPORT_PASS2 }}" \
               JULEB_REPORT_USER2="${{ secrets.DOOM_JULEB_REPORT_USER }}" JULEB_REPORT_PASS2="${{ secrets.DOOM_JULEB_REPORT_PASS }}" \
               FILTERS_JSON='[["picking_id.date_done", ">=", "{FROM}"], ["picking_id.date_done", "<=", "{TO}"], ["picking_id.company_id", "in", [1, 8, 9, 10]]]' \

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       file: { description: "مسار ملف الصفوف داخل customers", required: true }
-      mode: { description: "dry|apply|images-dry|images-apply", default: "dry" }
+      mode: { description: "dry|apply|images-dry|images-apply|clean-dry|clean-apply", default: "dry" }
       max_mb: { description: "أقصى زيادة تقديرية في القاعدة", default: "20" }
 permissions: { contents: read }
 concurrency: { group: treasure-ingest, cancel-in-progress: false }
@@ -26,6 +26,10 @@ jobs:
           for r in reference-master customers; do git -c http.extraHeader="$H" clone -q --depth 1 https://github.com/3pi-company/$r.git $r >/dev/null 2>&1 || { echo "clone failed: $r"; exit 1; }; done
           rc=0
           case "$MODE" in
+            clean-*) python3 reference-master/tools/treasure_enrich.py clean "${MODE#clean-}" clean.json > out.txt 2>err.txt || rc=$?
+              if [ -f clean.json ]; then d="customers/office/harvest/$(date -u +%F)"; mkdir -p "$d"; cp clean.json "$d/name_clean_${MODE#clean-}_${GITHUB_RUN_ID}.json"
+                (cd customers && git config user.name 3pi && git config user.email 3pi-company@users.noreply.github.com && git add -A office/harvest && git commit -q -m "treasure name clean log ${GITHUB_RUN_ID}" && { git -c http.extraHeader="$H" push -q 2>/dev/null || { git -c http.extraHeader="$H" pull -q --rebase && git -c http.extraHeader="$H" push -q; }; }) && echo "undo saved" || { echo "undo save failed"; exit 1; }
+              fi ;;
             images-*) python3 reference-master/tools/treasure_enrich.py images "customers/$F" "${MODE#images-}" > out.txt 2>err.txt || rc=$? ;;
             *) python3 reference-master/tools/treasure_enrich.py run "customers/$F" "$MODE" undo.json > out.txt 2>err.txt || rc=$? ;;
           esac
